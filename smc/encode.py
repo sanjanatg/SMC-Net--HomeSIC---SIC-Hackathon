@@ -28,6 +28,7 @@ def encode(source: str | Path, output: str | Path,
            speaker_box: tuple[int, int, int, int], *,
            slide_rgb: tuple[int, int, int] = (255, 255, 255),
            slide_frames: list[int] | None = None, detect_slides: bool = False,
+           shot_cuts: list[int] | None = None,
            ffmpeg: str = "ffmpeg", ffprobe: str = "ffprobe") -> dict:
     """Create a v1 ZIP or multi-slide v2 package and return a byte report.
 
@@ -52,7 +53,9 @@ def encode(source: str | Path, output: str | Path,
         if detect_slides:
             from .slides import detect_slide_frames
             slide_frames = detect_slide_frames(media.video, speaker_box, ffmpeg=ffmpeg)
-        multislide = slide_frames is not None
+        multislide = slide_frames is not None or shot_cuts is not None
+        if slide_frames is None and multislide:
+            slide_frames = [0]
         boundaries = slide_frames if multislide else [0]
         if (not boundaries or any(type(n) is not int for n in boundaries)
                 or boundaries[0] != 0 or boundaries != sorted(set(boundaries))
@@ -60,6 +63,12 @@ def encode(source: str | Path, output: str | Path,
             raise ValueError("slide frames must be sorted, unique, start at 0 and fit the video")
         for frame in boundaries[1:]:
             frames = sorted({*frames, frame - 1, frame})
+        if shot_cuts is not None:
+            if (any(type(n) is not int or not 0 < n < media.frame_count for n in shot_cuts)
+                    or shot_cuts != sorted(set(shot_cuts))):
+                raise ValueError("shot cuts must be sorted, unique and inside the video")
+            for frame in shot_cuts:
+                frames = sorted({*frames, frame - 1, frame})
         ff = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
               "-i", str(media.video)]
         slides = []
@@ -87,6 +96,8 @@ def encode(source: str | Path, output: str | Path,
         if multislide:
             manifest["slides"] = [{"frame": frame, "file": slide.name}
                                   for frame, slide in zip(boundaries, slides)]
+            if shot_cuts is not None:
+                manifest["shot_cuts"] = shot_cuts
         else:
             manifest["slide"] = slides[0].name
         validate_manifest(manifest, sizes)

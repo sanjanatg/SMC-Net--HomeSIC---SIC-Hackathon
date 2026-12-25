@@ -49,45 +49,80 @@ def main() -> int:
                         help="v2 slide start frames, e.g. 0,450,900")
     slides.add_argument("--detect-slides", action="store_true",
                         help="experimental hard-cut detection for v2")
+    command.add_argument("--shot-cuts", type=parse_frames,
+                         help="additional speaker shot cut frames for v2")
     command.add_argument("--ffmpeg", default="ffmpeg")
     command.add_argument("--ffprobe", default="ffprobe")
     decoder = commands.add_parser("decode", help="reconstruct a v1 package")
     decoder.add_argument("source")
     decoder.add_argument("-o", "--output", required=True)
-    decoder.add_argument("--mode", choices=["hold"], default="hold")
+    decoder.add_argument("--mode", choices=["hold", "rife"], default="hold")
+    decoder.add_argument("--rife-exe")
+    decoder.add_argument("--rife-model")
+    decoder.add_argument("--gpu", type=int, default=0)
     decoder.add_argument("--ffmpeg", default="ffmpeg")
     decoder.add_argument("--ffprobe", default="ffprobe")
     bench = commands.add_parser("benchmark", help="compare SMC with local H.264/H.265")
     bench.add_argument("source", help="original lecture used for encoding")
     bench.add_argument("package")
     bench.add_argument("-o", "--output", required=True, help="benchmark output directory")
+    bench.add_argument("--encode-report", help="JSON report saved from the SMC encode command")
     bench.add_argument("--ffmpeg", default="ffmpeg")
     bench.add_argument("--ffprobe", default="ffprobe")
+    motion = commands.add_parser("compare-motion", help="compare hold with local RIFE")
+    motion.add_argument("package")
+    motion.add_argument("-o", "--output", required=True)
+    motion.add_argument("--rife-exe", required=True)
+    motion.add_argument("--rife-model", required=True)
+    motion.add_argument("--gpu", type=int, default=0)
+    motion.add_argument("--ffmpeg", default="ffmpeg")
+    motion.add_argument("--ffprobe", default="ffprobe")
     args = parser.parse_args()
     try:
         if args.command == "encode":
             report = encode(args.source, args.output, args.roi, slide_rgb=args.slide_color,
                             slide_frames=args.slide_frames, detect_slides=args.detect_slides,
+                            shot_cuts=args.shot_cuts,
                             ffmpeg=args.ffmpeg, ffprobe=args.ffprobe)
         elif args.command == "decode":
             from .decode import decode, DecodeError
+            from contextlib import nullcontext
+            if args.mode == "rife":
+                if not args.rife_exe or not args.rife_model:
+                    parser.error("--mode rife requires --rife-exe and --rife-model")
+                from .rife import NcnnRife
+                backend = NcnnRife(args.rife_exe, args.rife_model, args.gpu)
+            else:
+                backend = nullcontext(None)
             try:
-                report = decode(args.source, args.output, mode=args.mode,
-                                ffmpeg=args.ffmpeg, ffprobe=args.ffprobe)
+                with backend as interpolator:
+                    report = decode(args.source, args.output,
+                                    mode="interpolate" if args.mode == "rife" else "hold",
+                                    interpolator=interpolator,
+                                    ffmpeg=args.ffmpeg, ffprobe=args.ffprobe)
             except DecodeError as exc:
                 print(f"Decoding failed: {exc}", file=sys.stderr)
                 return 1
+        elif args.command == "compare-motion":
+            from .motion_compare import compare_motion
+            report = compare_motion(args.package, args.output, rife_exe=args.rife_exe,
+                                    rife_model=args.rife_model, gpu=args.gpu,
+                                    ffmpeg=args.ffmpeg, ffprobe=args.ffprobe)
         else:
             from .benchmark import benchmark
             from .decode import DecodeError
             try:
                 report = benchmark(args.source, args.package, args.output,
-                                   ffmpeg=args.ffmpeg, ffprobe=args.ffprobe)
+                                   ffmpeg=args.ffmpeg, ffprobe=args.ffprobe,
+                                   encode_report=args.encode_report)
             except DecodeError as exc:
                 print(f"Benchmark failed: {exc}", file=sys.stderr)
                 return 1
     except ModuleNotFoundError as exc:
         print(f"Missing dependency {exc.name}. Install requirements.txt.", file=sys.stderr)
+        return 1
+    except RuntimeError as exc:
+        print(f"{args.command} failed: {exc}", file=sys.stderr)
         return 1
     except (MediaError, ValueError, OSError) as exc:
         print(f"{args.command} failed: {exc}", file=sys.stderr)

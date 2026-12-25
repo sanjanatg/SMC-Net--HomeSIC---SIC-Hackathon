@@ -57,6 +57,17 @@ def validate_manifest(manifest: Any, asset_sizes: Mapping[str, int]) -> None:
         for slide in slides[1:]:
             if not {slide["frame"] - 1, slide["frame"]} <= anchor_frames:
                 raise ManifestError("slide boundaries require anchors on both sides")
+        cuts = manifest.get("shot_cuts", [])
+        if not isinstance(cuts, list):
+            raise ManifestError("shot_cuts must be a list")
+        previous = 0
+        for index, value in enumerate(cuts):
+            frame = _integer(value, f"shot_cuts[{index}]", 1)
+            if frame <= previous or frame >= count:
+                raise ManifestError("shot_cuts must be sorted, unique and inside the video")
+            if not {frame - 1, frame} <= anchor_frames:
+                raise ManifestError("shot cuts require anchors on both sides")
+            previous = frame
         return
     assets = asset_sizes
     if _integer(manifest.get("version"), "version", 1) != 1:

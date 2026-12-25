@@ -28,6 +28,11 @@ class MultiSlideManifestTests(unittest.TestCase):
             validate_manifest(manifest, assets)
         manifest["anchors"][1:1] = [{"frame": 2, "file": "a"}, {"frame": 3, "file": "a"}]
         validate_manifest(manifest, assets)
+        manifest["shot_cuts"] = [1]
+        with self.assertRaisesRegex(ManifestError, "shot cuts"):
+            validate_manifest(manifest, assets)
+        manifest["anchors"].insert(1, {"frame": 1, "file": "a"})
+        validate_manifest(manifest, assets)
 
 
 @unittest.skipUnless(FFMPEG and FFPROBE, "FFmpeg and FFprobe are required")
@@ -46,11 +51,14 @@ class MultiSlideIntegrationTests(unittest.TestCase):
                 "-shortest", str(source),
             ], check=True)
             report = encode(source, package, (960, 504, 288, 162), detect_slides=True,
+                            shot_cuts=[15],
                             ffmpeg=FFMPEG, ffprobe=FFPROBE)
             self.assertEqual(report["format_version"], 2)
             with open_package(package) as archive:
                 manifest = archive.manifest
             self.assertEqual([s["frame"] for s in manifest["slides"]], [0, 30])
+            self.assertEqual(manifest["shot_cuts"], [15])
+            self.assertTrue({14, 15} <= {a["frame"] for a in manifest["anchors"]})
             decode(package, movie, ffmpeg=FFMPEG, ffprobe=FFPROBE)
             pixels = subprocess.check_output([
                 FFMPEG, "-loglevel", "error", "-i", str(movie), "-vf",

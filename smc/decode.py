@@ -37,6 +37,7 @@ class CropTimeline:
         self.frames = frames
         self.crops = crops
         self.interpolator = interpolator
+        self._prepared_left = None
 
     def crop_at(self, frame: int) -> Image.Image:
         left = bisect_right(self.frames, frame) - 1
@@ -45,6 +46,12 @@ class CropTimeline:
         if (self.interpolator is None or self.frames[left] == frame
                 or left + 1 == len(self.frames)):
             return self.crops[left]
+        if self._prepared_left != left:
+            prepare = getattr(self.interpolator, "prepare", None)
+            if prepare is not None:
+                prepare(self.crops[left], self.crops[left + 1],
+                        self.frames[left + 1] - self.frames[left])
+            self._prepared_left = left
         position = ((frame - self.frames[left]) /
                     (self.frames[left + 1] - self.frames[left]))
         return self.interpolator.interpolate(self.crops[left], self.crops[left + 1],
