@@ -51,7 +51,7 @@ For each GPU pass, record peak VRAM and release model and tensor references in a
 
 ## Package contract
 
-Version 1 uses ZIP/JSON. `manifest.json` contains `version`, `width`, `height`, `fps`, `frame_count`, `slide`, `speaker_box`, `anchors` and `audio`. Dimensions and frame count must be positive integers and fps must be 30. Each anchor has an integer `frame` and a `file` name. Anchors must be non-empty, sorted and unique, start at 0 and end at `frame_count - 1`. The speaker rectangle has nonnegative integer coordinates and positive integer dimensions and must fit within the frame. The slide, audio and every anchor file must exist in the archive. Validate these rules before publishing the ZIP. The duration is `frame_count / fps`.
+Version 1 uses ZIP/JSON. `manifest.json` contains `version`, `width`, `height`, `fps`, `frame_count`, `slide`, `speaker_box`, `anchors` and `audio`. Dimensions and frame count must be positive integers and fps must be 30. Each anchor has an integer `frame` and a `file` name. Anchors must be non-empty, sorted and unique, start at 0 and end at `frame_count - 1`. The speaker rectangle has nonnegative integer coordinates and positive integer dimensions and must fit within the frame. The slide, audio and every anchor file must exist in the archive and have positive byte sizes. Validate these rules before publishing the ZIP. The duration is `frame_count / fps`. Optional `duration_s` must agree within 1 ns. Unknown optional fields are ignored and unsupported versions are rejected.
 
 Example
 
@@ -66,6 +66,12 @@ Example
 ```
 
 The example abbreviates the anchor list. Version 2 can introduce `slides` with start frames, per-anchor boxes, transcript words and summaries. Keep a v1 reader. Specify the MessagePack binary fields and Zstandard framing before implementing a new container version. A decoder must be able to reconstruct from the package alone.
+
+## Media normalizer
+
+`smc.media.normalize_media(source, output_dir, asr=False)` probes the source, writes a video-only `normalized.mp4` and aligned `audio.m4a`, and returns their paths and the measured frame count. With `asr=True` it also writes `audio.wav` at 16 kHz mono. The current implementation re-encodes AAC to align and pad audio. It requires FFmpeg with libx264 and FFprobe on PATH, or explicit executable paths.
+
+Run the synthetic integration tests with `python -m unittest discover -s tests`. They use PATH by default and can also read `SMC_FFMPEG` and `SMC_FFPROBE` executable paths. Tests requiring the tools are skipped when they are absent.
 
 ## Validation and milestones
 

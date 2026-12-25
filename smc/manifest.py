@@ -1,6 +1,7 @@
 """Validation for the ZIP/JSON v1 manifest contract."""
 
-from collections.abc import Iterable
+from collections.abc import Mapping
+import math
 from typing import Any
 
 
@@ -14,23 +15,25 @@ def _integer(value: Any, field: str, minimum: int = 0) -> int:
     return value
 
 
-def _asset(value: Any, field: str, assets: set[str]) -> str:
+def _asset(value: Any, field: str, assets: Mapping[str, int]) -> str:
     if not isinstance(value, str) or not value:
         raise ManifestError(f"{field} must be a non-empty asset name")
     if value not in assets:
         raise ManifestError(f"{field} references missing asset: {value}")
+    if type(assets[value]) is not int or assets[value] <= 0:
+        raise ManifestError(f"{field} references an empty or invalid asset: {value}")
     return value
 
 
-def validate_manifest(manifest: Any, asset_names: Iterable[str]) -> None:
-    """Validate v1 metadata against the names of assets in the package.
+def validate_manifest(manifest: Any, asset_sizes: Mapping[str, int]) -> None:
+    """Validate v1 metadata against package asset names and byte sizes.
 
     Raises ManifestError on the first violation. Image and audio decoding are
     separate checks performed by the media pipeline.
     """
     if not isinstance(manifest, dict):
         raise ManifestError("manifest must be an object")
-    assets = set(asset_names)
+    assets = asset_sizes
     if _integer(manifest.get("version"), "version", 1) != 1:
         raise ManifestError("unsupported manifest version")
     width = _integer(manifest.get("width"), "width", 1)
@@ -38,6 +41,11 @@ def validate_manifest(manifest: Any, asset_names: Iterable[str]) -> None:
     if _integer(manifest.get("fps"), "fps", 1) != 30:
         raise ManifestError("v1 requires 30 fps")
     frame_count = _integer(manifest.get("frame_count"), "frame_count", 1)
+    if "duration_s" in manifest:
+        duration = manifest["duration_s"]
+        if (type(duration) not in (int, float) or not math.isfinite(duration)
+                or not math.isclose(duration, frame_count / 30, rel_tol=0, abs_tol=1e-9)):
+            raise ManifestError("duration_s must match frame_count / fps")
 
     box = manifest.get("speaker_box")
     if not isinstance(box, list) or len(box) != 4:

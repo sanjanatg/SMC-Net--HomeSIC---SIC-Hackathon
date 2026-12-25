@@ -16,9 +16,9 @@ class ManifestTests(unittest.TestCase):
             ],
             "audio": "audio.m4a",
         }
-        self.assets = {
-            "slide.webp", "audio.m4a", "speaker_000.webp", "speaker_001.webp",
-        }
+        self.assets = dict.fromkeys(
+            ["slide.webp", "audio.m4a", "speaker_000.webp", "speaker_001.webp"], 100
+        )
 
     def test_valid_manifest(self):
         validate_manifest(self.manifest, self.assets)
@@ -27,6 +27,16 @@ class ManifestTests(unittest.TestCase):
         self.manifest["frame_count"] = 1
         self.manifest["anchors"] = self.manifest["anchors"][:1]
         validate_manifest(self.manifest, self.assets)
+
+    def test_optional_duration_and_fields(self):
+        self.manifest["duration_s"] = 10.0
+        self.manifest["future_metadata"] = {"topic": "calculus"}
+        validate_manifest(self.manifest, self.assets)
+        for duration in [9.99, float("nan"), float("inf"), True, "10"]:
+            with self.subTest(duration=duration):
+                self.manifest["duration_s"] = duration
+                with self.assertRaises(ManifestError):
+                    validate_manifest(self.manifest, self.assets)
 
     def test_invalid_dimensions_and_timing(self):
         for field, value in [
@@ -61,7 +71,16 @@ class ManifestTests(unittest.TestCase):
         for name in self.assets:
             with self.subTest(name=name):
                 with self.assertRaises(ManifestError):
-                    validate_manifest(self.manifest, self.assets - {name})
+                    validate_manifest(self.manifest, {
+                        key: size for key, size in self.assets.items() if key != name
+                    })
+
+    def test_empty_assets(self):
+        for name in self.assets:
+            with self.subTest(name=name):
+                assets = {**self.assets, name: 0}
+                with self.assertRaises(ManifestError):
+                    validate_manifest(self.manifest, assets)
 
     def test_malformed_objects(self):
         for manifest in [None, [], {}, {**self.manifest, "anchors": [None]}]:
