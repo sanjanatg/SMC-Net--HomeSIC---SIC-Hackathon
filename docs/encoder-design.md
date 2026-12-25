@@ -79,6 +79,12 @@ Run the synthetic integration tests with `python -m unittest discover -s tests`.
 
 The baseline re-encodes audio to AAC at a target 128 kbit/s and 48 kHz for alignment. Record these settings and actual audio bytes in benchmarks. For an untouched comparison when the source contains AAC, extract it with `ffmpeg -i lecture.mp4 -map 0:a:0 -c:a copy source_audio.m4a` and record its size and timing separately. Use the same audio representation across compared video methods where possible.
 
+## Hold decoder
+
+`python -m smc decode lecture.smc -o reconstructed.mp4` loads the v1 manifest and images, holds each crop until the next anchor and streams RGB frames to FFmpeg. It copies the packaged audio into the MP4 and verifies frame count, dimensions, frame rate and readable audio. The output report includes elapsed time and stream metadata. The Python `FrameInterpolator` protocol provides a future extension point. Hold is the only CLI mode.
+
+The decoder currently targets trusted local packages. It reads named assets directly from the ZIP and stages the audio and output in a temporary directory. Path-traversal protection and adversarial archive tests remain unimplemented.
+
 ## Validation and milestones
 
 1. Round trip a 10-second static-slide clip. Check 300 frames, 30 fps, readable slide, correct placement and complete audio in a clean folder.

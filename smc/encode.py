@@ -76,6 +76,7 @@ def encode(source: str | Path, output: str | Path,
         total = archive.stat().st_size
         report = {
             "total_bytes": total,
+            "source_bytes": Path(source).stat().st_size,
             "slide_bytes": sizes[slide.name],
             "anchor_bytes": sum(sizes[file.name] for file in crops),
             "audio_bytes": sizes[media.audio.name],
@@ -87,6 +88,7 @@ def encode(source: str | Path, output: str | Path,
                                "sample_rate": 48000, "reencoded": True},
             "source_audio_codec": media.source_probe["audio"].get("codec_name"),
         }
+        report["package_to_source_ratio"] = total / report["source_bytes"]
         archive.replace(output)
     report["encode_seconds"] = perf_counter() - started
     return report

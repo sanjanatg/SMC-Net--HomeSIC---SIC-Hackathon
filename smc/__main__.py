@@ -1,4 +1,4 @@
-"""Command-line entry point for the v1 encoder."""
+"""Command-line entry point for the v1 codec."""
 
 import argparse
 import json
@@ -39,12 +39,30 @@ def main() -> int:
                          help="blank slide color as six hex digits")
     command.add_argument("--ffmpeg", default="ffmpeg")
     command.add_argument("--ffprobe", default="ffprobe")
+    decoder = commands.add_parser("decode", help="reconstruct a v1 package")
+    decoder.add_argument("source")
+    decoder.add_argument("-o", "--output", required=True)
+    decoder.add_argument("--mode", choices=["hold"], default="hold")
+    decoder.add_argument("--ffmpeg", default="ffmpeg")
+    decoder.add_argument("--ffprobe", default="ffprobe")
     args = parser.parse_args()
     try:
-        report = encode(args.source, args.output, args.roi, slide_rgb=args.slide_color,
-                        ffmpeg=args.ffmpeg, ffprobe=args.ffprobe)
+        if args.command == "encode":
+            report = encode(args.source, args.output, args.roi, slide_rgb=args.slide_color,
+                            ffmpeg=args.ffmpeg, ffprobe=args.ffprobe)
+        else:
+            from .decode import decode, DecodeError
+            try:
+                report = decode(args.source, args.output, mode=args.mode,
+                                ffmpeg=args.ffmpeg, ffprobe=args.ffprobe)
+            except DecodeError as exc:
+                print(f"Decoding failed: {exc}", file=sys.stderr)
+                return 1
+    except ModuleNotFoundError as exc:
+        print(f"Missing dependency {exc.name}. Install requirements.txt.", file=sys.stderr)
+        return 1
     except (MediaError, ValueError, OSError) as exc:
-        print(f"Encoding failed: {exc}", file=sys.stderr)
+        print(f"{args.command} failed: {exc}", file=sys.stderr)
         return 1
     print(json.dumps(report, indent=2))
     return 0

@@ -4,7 +4,7 @@ An experimental lecture-video codec that stores slide plates, speaker anchors an
 
 ## Current status
 
-The encoder design is documented in [docs/encoder-design.md](docs/encoder-design.md). The v1 manifest validator, media normalizer and fixed-anchor ZIP encoder are implemented. MP4 reconstruction remains to be implemented.
+The encoder design is documented in [docs/encoder-design.md](docs/encoder-design.md). The v1 manifest validator, media normalizer, fixed-anchor ZIP encoder and hold-based MP4 decoder are implemented.
 
 Run the validator tests with `python -m unittest discover -s tests`.
 
@@ -18,6 +18,9 @@ Run the validator tests with `python -m unittest discover -s tests`.
 
 ```text
 python -m smc encode lecture.mp4 -o lecture.smc --roi 960,504,288,162
+python -m smc decode lecture.smc -o reconstructed.mp4
 ```
 
 FFmpeg and FFprobe must be on PATH or supplied with `--ffmpeg` and `--ffprobe`. The ROI uses coordinates in the normalized 1280×720 image. It must cover a blank slide region. The default fill is white, and `--slide-color` accepts a six-digit RGB value. The command prints a JSON byte and timing report.
+
+Install the decoder dependency with `python -m pip install -r requirements.txt`. The decoder holds each saved speaker crop until the next anchor and prints verified stream metadata and elapsed time. Run tests with `python -m pytest -q` when pytest and FFmpeg are installed.
