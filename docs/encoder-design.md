@@ -34,10 +34,18 @@ For the 6 GB GPU, run one model at a time and release it between stages. Start W
 1. Probe input streams, dimensions, duration and start timestamps. Normalize to 1280×720, square pixels and constant 30 fps. Preserve the full image aspect ratio with padding when needed. Align audio to normalized frame 0 and keep AAC for the baseline. Extract mono 16 kHz WAV only for ASR. Derive frame count from normalized video.
 2. Validate `[x,y,width,height]` in normalized pixel coordinates. Start with the guide's `[960,504,288,162]` example only when it matches the recording. Obtain a clean slide export or fill the ROI with the known background color when the covered area is blank. If text is occluded, use a clean frame or source slide and flag unresolved regions.
 3. Save the first slide as WebP. Later, save a new plate at each confirmed slide boundary. Ignore the webcam region in comparisons. Check small text changes using a local difference or OCR and retain a full-frame fallback for uncertain overlaps.
-4. Save speaker crops at frame 0 and every 30 frames. For adaptive sampling, inspect candidates every 3 frames, compare with the last stored crop and save on sufficient change or a maximum gap. Always retain the last frame for interpolation experiments. Preserve cut boundaries and do not interpolate across them.
+4. Save speaker crops at frame 0, every 30 frames and the final frame, deduplicating coincident indices. For adaptive sampling, inspect candidates every 3 frames, compare with the last stored crop and save on sufficient change or a maximum gap. Preserve cut boundaries and do not interpolate across them.
 5. For CLIP, compare L2-normalized image embeddings of speaker crops with the last saved crop. Trial cosine thresholds are 0.96 (high fidelity), 0.92 (balanced), 0.86 (low bandwidth). Save when similarity falls below the threshold or the maximum gap is reached. Tune on separate clips and freeze settings before evaluation. Use a separate slide-change gate.
 6. Optionally transcribe the aligned WAV with word timestamps. Preserve original audio in the baseline and keep transcript generation independent of audio playback. For summaries, pass 1–2 representative frames per slide segment to Qwen and store topic and time range. Treat generated descriptions as approximate.
-7. Write the manifest and referenced assets into the package. Report total bytes, per-track bytes, encode time, device and peak memory where measured. Publish the output after successful completion.
+7. Write the manifest and referenced assets into a temporary package beside the destination. Close and validate the package, then atomically replace the destination. Report total bytes, per-track bytes, archive overhead, encode time, device and peak memory where measured. Record model startup separately from inference. Clean up temporary files on failure.
+
+## Baseline and experiment boundaries
+
+- The v1 acceptance path uses ZIP/JSON, a fixed ROI, WebP, and original audio. It requires no model downloads or GPU. Retain the original AAC stream when compatible and aligned, otherwise explicitly record any re-encoding. The ASR WAV is a temporary intermediate.
+- Count stored audio bytes separately. At 64 kbit/s, 30 seconds of audio is approximately 240 kB before container overhead. The proposal's 185 kB total is a hypothesis to test, not a baseline requirement.
+- Include the final frame in fixed and adaptive schedules and mark scene boundaries. For a 300-frame clip the final anchor is frame 299.
+- Run optional model passes sequentially and release their resources before loading the next model. Qwen summaries are disabled by default and never required for playback. Treat generated metadata as approximate.
+- MessagePack/Zstandard is a separately versioned experiment. Preserve the v1 reader and compare complete package sizes using the same assets.
 
 ## Package contract
 
