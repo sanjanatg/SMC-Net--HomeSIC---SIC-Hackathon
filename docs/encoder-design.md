@@ -29,6 +29,8 @@ The local GPU reports an RTX 3050 Laptop GPU with 6 GB VRAM. RAM and CPU details
 
 For the 6 GB GPU, run one model at a time and release it between stages. Start Whisper on CPU with INT8 or CUDA with FP16 if available. Try CLIP and YOLO separately, measuring peak memory. Keep Qwen off locally until its memory use is measured; use CPU or a larger GPU if needed. A 16 GB GPU is a comfortable experiment target, subject to model precision and image size. Keep model download time separate from inference time.
 
+For each GPU pass, record peak VRAM and release model and tensor references in a `finally` block. For PyTorch stages, synchronize before recording the peak, reset peak counters before the next pass, and call `torch.cuda.empty_cache()` after releasing references. This only frees unused PyTorch cached memory. Faster-whisper uses CTranslate2, so release its resources separately or run it in a short-lived subprocess. Record device-wide memory when available to capture non-PyTorch allocations. Apply this sequence to YOLO, CLIP, Whisper and gated Qwen passes.
+
 ## Encoding flow
 
 1. Probe input streams, dimensions, duration and start timestamps. Normalize to 1280×720, square pixels and constant 30 fps. Preserve the full image aspect ratio with padding when needed. Align audio to normalized frame 0 and keep AAC for the baseline. Extract mono 16 kHz WAV only for ASR. Derive frame count from normalized video.
@@ -45,11 +47,11 @@ For the 6 GB GPU, run one model at a time and release it between stages. Start W
 - Count stored audio bytes separately. At 64 kbit/s, 30 seconds of audio is approximately 240 kB before container overhead. The proposal's 185 kB total is a hypothesis to test, not a baseline requirement.
 - Include the final frame in fixed and adaptive schedules and mark scene boundaries. For a 300-frame clip the final anchor is frame 299.
 - Run optional model passes sequentially and release their resources before loading the next model. Qwen summaries are disabled by default and never required for playback. Treat generated metadata as approximate.
-- MessagePack/Zstandard is a separately versioned experiment. Preserve the v1 reader and compare complete package sizes using the same assets.
+- MessagePack/Zstandard is a separately versioned experiment. The reader must dispatch v1 ZIP packages to the v1 reader. Compare complete package sizes using the same assets, reporting `audio.m4a` separately from slide and anchor bytes in both formats.
 
 ## Package contract
 
-Version 1 is the beginner guide's ZIP/JSON format. `manifest.json` contains `version`, `width`, `height`, `fps`, `frame_count`, `slide`, `speaker_box`, `anchors` and `audio`. Each anchor has integer `frame` and `file` fields. Frame 0 is mandatory, anchor frames are sorted and unique, and the rectangle must fit within the frame. All referenced assets must exist in the package. The duration is `frame_count / fps`.
+Version 1 uses ZIP/JSON. `manifest.json` contains `version`, `width`, `height`, `fps`, `frame_count`, `slide`, `speaker_box`, `anchors` and `audio`. Dimensions and frame count must be positive integers and fps must be 30. Each anchor has an integer `frame` and a `file` name. Anchors must be non-empty, sorted and unique, start at 0 and end at `frame_count - 1`. The speaker rectangle has nonnegative integer coordinates and positive integer dimensions and must fit within the frame. The slide, audio and every anchor file must exist in the archive. Validate these rules before publishing the ZIP. The duration is `frame_count / fps`.
 
 Example
 
@@ -58,7 +60,7 @@ Example
   "version": 1, "width": 1280, "height": 720, "fps": 30,
   "frame_count": 300, "slide": "slide.webp",
   "speaker_box": [960, 504, 288, 162],
-  "anchors": [{"frame": 0, "file": "speaker_000.webp"}],
+  "anchors": [{"frame": 0, "file": "speaker_000.webp"}, {"frame": 299, "file": "speaker_010.webp"}],
   "audio": "audio.m4a"
 }
 ```

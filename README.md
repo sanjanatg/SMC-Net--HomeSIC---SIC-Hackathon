@@ -4,7 +4,9 @@ An experimental lecture-video codec that stores slide plates, speaker anchors an
 
 ## Current status
 
-The encoder design is documented in [docs/encoder-design.md](docs/encoder-design.md). Production code has not been started. The first milestone is a 10-second, 720p, 30 fps round trip using a fixed webcam rectangle and original audio.
+The encoder design is documented in [docs/encoder-design.md](docs/encoder-design.md). The v1 manifest validator is implemented in `smc/manifest.py`. Media encoding and decoding remain to be implemented. The first milestone is a 10-second, 720p, 30 fps round trip using a fixed webcam rectangle and original audio.
+
+Run the validator tests with `python -m unittest discover -s tests`.
 
 ## References
 
