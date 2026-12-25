@@ -1,0 +1,20 @@
+# Python and local environments
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+
+# Local media, generated packages and model caches
+*.smc
+*.mp4
+*.m4a
+*.wav
+outputs/
+work/
+models/
+.cache/
+.tmp_pdf/

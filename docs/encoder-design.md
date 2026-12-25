@@ -1,0 +1,68 @@
+# Encoder design
+
+## Scope and decisions
+
+The encoder turns a lecture recording into a self-contained package. Begin with one speaker, a fixed webcam overlay, a clean static slide and recorded audio. Support 10-second clips first, then 30–60 seconds with slide changes. All proposed thresholds and resource figures below are starting settings to measure.
+
+The [technical plan](../concept-files/SMC-Net%20Architecture%20and%20Technical%20Plan.pdf) and [beginner guide](../concept-files/SMC-Net%20Beginner%20Build%20Guide.pdf) define the first implementation. The [architecture proposal](../concept-files/Hybrid_Codec_Architecture.pdf) defines the later research target.
+
+## Models and tools
+
+| Stage | Initial choice | When to enable |
+| --- | --- | --- |
+| Media I/O | FFmpeg and FFprobe, Python subprocess | Baseline |
+| Images | OpenCV, NumPy, WebP | Baseline |
+| Slide cuts | Manual frame boundaries, then image difference outside ROI; PySceneDetect ContentDetector as a candidate detector | Slide-change milestone |
+| Speaker ROI | Explicit pixel rectangle, then Ultralytics `yolov8n.pt` person detections with temporal smoothing | Moving-speaker experiment |
+| Anchor selection | Fixed every 30 frames, then crop difference, then `openai/clip-vit-base-patch32` cosine similarity | Adaptive experiment |
+| Speech | Original AAC, then faster-whisper `small` with `word_timestamps=True` | Transcript experiment |
+| Summary | `Qwen/Qwen2-VL-2B-Instruct` on representative frames | Optional, off by default |
+| Packaging | ZIP with `manifest.json` for v1, then MessagePack + Zstandard as a separately versioned experiment | Measure both |
+
+YOLO person boxes can miss webcam boundaries or include the background. Keep a manually supplied ROI as the baseline and check detections visually. CLIP similarity is not a reliable detector of small text changes or fine gestures. Use pixel differences and optionally OCR alongside it.
+
+Model references: [YOLOv8](https://docs.ultralytics.com/models/yolov8), [CLIP weights](https://huggingface.co/openai/clip-vit-base-patch32), [faster-whisper](https://github.com/SYSTRAN/faster-whisper), [Qwen2-VL weights](https://huggingface.co/Qwen/Qwen2-VL-2B-Instruct). Record exact package versions and model revisions when running experiments.
+
+## Hardware and execution
+
+The local GPU reports an RTX 3050 Laptop GPU with 6 GB VRAM. RAM and CPU details could not be queried in this environment. The baseline needs no GPU. Aim for 16 GB system RAM and enough scratch disk for normalized media and cached weights. Stream frames rather than retaining a whole clip in memory.
+
+For the 6 GB GPU, run one model at a time and release it between stages. Start Whisper on CPU with INT8 or CUDA with FP16 if available. Try CLIP and YOLO separately, measuring peak memory. Keep Qwen off locally until its memory use is measured; use CPU or a larger GPU if needed. A 16 GB GPU is a comfortable experiment target, subject to model precision and image size. Keep model download time separate from inference time.
+
+## Encoding flow
+
+1. Probe input streams, dimensions, duration and start timestamps. Normalize to 1280×720, square pixels and constant 30 fps. Preserve the full image aspect ratio with padding when needed. Align audio to normalized frame 0 and keep AAC for the baseline. Extract mono 16 kHz WAV only for ASR. Derive frame count from normalized video.
+2. Validate `[x,y,width,height]` in normalized pixel coordinates. Start with the guide's `[960,504,288,162]` example only when it matches the recording. Obtain a clean slide export or fill the ROI with the known background color when the covered area is blank. If text is occluded, use a clean frame or source slide and flag unresolved regions.
+3. Save the first slide as WebP. Later, save a new plate at each confirmed slide boundary. Ignore the webcam region in comparisons. Check small text changes using a local difference or OCR and retain a full-frame fallback for uncertain overlaps.
+4. Save speaker crops at frame 0 and every 30 frames. For adaptive sampling, inspect candidates every 3 frames, compare with the last stored crop and save on sufficient change or a maximum gap. Always retain the last frame for interpolation experiments. Preserve cut boundaries and do not interpolate across them.
+5. For CLIP, compare L2-normalized image embeddings of speaker crops with the last saved crop. Trial cosine thresholds are 0.96 (high fidelity), 0.92 (balanced), 0.86 (low bandwidth). Save when similarity falls below the threshold or the maximum gap is reached. Tune on separate clips and freeze settings before evaluation. Use a separate slide-change gate.
+6. Optionally transcribe the aligned WAV with word timestamps. Preserve original audio in the baseline and keep transcript generation independent of audio playback. For summaries, pass 1–2 representative frames per slide segment to Qwen and store topic and time range. Treat generated descriptions as approximate.
+7. Write the manifest and referenced assets into the package. Report total bytes, per-track bytes, encode time, device and peak memory where measured. Publish the output after successful completion.
+
+## Package contract
+
+Version 1 is the beginner guide's ZIP/JSON format. `manifest.json` contains `version`, `width`, `height`, `fps`, `frame_count`, `slide`, `speaker_box`, `anchors` and `audio`. Each anchor has integer `frame` and `file` fields. Frame 0 is mandatory, anchor frames are sorted and unique, and the rectangle must fit within the frame. All referenced assets must exist in the package. The duration is `frame_count / fps`.
+
+Example
+
+```json
+{
+  "version": 1, "width": 1280, "height": 720, "fps": 30,
+  "frame_count": 300, "slide": "slide.webp",
+  "speaker_box": [960, 504, 288, 162],
+  "anchors": [{"frame": 0, "file": "speaker_000.webp"}],
+  "audio": "audio.m4a"
+}
+```
+
+The example abbreviates the anchor list. Version 2 can introduce `slides` with start frames, per-anchor boxes, transcript words and summaries. Keep a v1 reader. Specify the MessagePack binary fields and Zstandard framing before implementing a new container version. A decoder must be able to reconstruct from the package alone.
+
+## Validation and milestones
+
+1. Round trip a 10-second static-slide clip. Check 300 frames, 30 fps, readable slide, correct placement and complete audio in a clean folder.
+2. Add manually marked slide changes, then automatic detection. Check exact boundary frames and equations.
+3. Compare hold and RIFE reconstruction using identical anchors. Keep real endpoints and measure decode time.
+4. Compare fixed and adaptive anchors at similar actual package sizes. Inspect brief gestures and record missed changes.
+5. Evaluate Whisper, TTS and lip synchronization as separate experiments. Check numbers and names by listening.
+
+Benchmark against H.264 and H.265 using the same source, resolution, duration and frame rate. Record actual bytes, bitrate, encode/decode time, hardware, slide OCR and visible motion errors. The proposal's 185 KB for 30 seconds is an estimate. Original audio alone may exceed this budget. Report measured results and failures across held-out clips.
