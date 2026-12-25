@@ -73,6 +73,12 @@ The example abbreviates the anchor list. Version 2 can introduce `slides` with s
 
 Run the synthetic integration tests with `python -m unittest discover -s tests`. They use PATH by default and can also read `SMC_FFMPEG` and `SMC_FFPROBE` executable paths. Tests requiring the tools are skipped when they are absent.
 
+## Fixed-anchor encoder
+
+`smc.encode.encode` builds the slide plate by filling the manually supplied webcam rectangle with a solid color. Use it only when that rectangle covers a blank, uniform part of the slide. The encoder stores WebP crops at frame 0, every 30 frames and the last frame. It validates the manifest and publishes the ZIP after writing it. The CLI reports slide, anchor, audio, manifest and ZIP overhead bytes separately.
+
+The baseline re-encodes audio to AAC at a target 128 kbit/s and 48 kHz for alignment. Record these settings and actual audio bytes in benchmarks. For an untouched comparison when the source contains AAC, extract it with `ffmpeg -i lecture.mp4 -map 0:a:0 -c:a copy source_audio.m4a` and record its size and timing separately. Use the same audio representation across compared video methods where possible.
+
 ## Validation and milestones
 
 1. Round trip a 10-second static-slide clip. Check 300 frames, 30 fps, readable slide, correct placement and complete audio in a clean folder.
