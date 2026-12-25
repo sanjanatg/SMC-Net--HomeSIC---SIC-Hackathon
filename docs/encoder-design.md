@@ -85,6 +85,18 @@ The baseline re-encodes audio to AAC at a target 128 kbit/s and 48 kHz for align
 
 The decoder currently targets trusted local packages. It reads named assets directly from the ZIP and stages the audio and output in a temporary directory. Path-traversal protection and adversarial archive tests remain unimplemented.
 
+## Multi-slide experiment
+
+The experimental v2 container starts with `SMC2` followed by Zstandard-compressed MessagePack. The payload contains a `manifest` object and an `assets` map of names to binary data. The manifest adds a `slides` list of `{frame, file}` entries starting at frame 0. The encoder stores speaker anchors immediately before and at each slide boundary. The reader accepts both v1 ZIP/JSON and v2. V2 reports logical uncompressed asset bytes and a signed container size delta because compression spans the payload.
+
+Use `--slide-frames 0,450,900` for manually checked boundaries or `--detect-slides` for a thumbnail-difference heuristic that excludes the webcam ROI. The detector may miss small text edits or flag animations. Review the detected boundaries and use manual frames for final comparisons. The solid-color ROI fill assumption applies to every slide.
+
+The local benchmark command normalizes the source, checks frame counts, and encodes H.264 CRF 23 and H.265 CRF 28 with the exact packaged AAC stream. It records actual bytes and timings. These CRF values do not guarantee matched size or quality. Tune the baselines and assess text readability and motion on held-out lecture clips before drawing conclusions.
+
+### Synthetic smoke benchmark
+
+A 30-second, 900-frame synthetic clip with three color plates and a static speaker rectangle produced a 488,820-byte v2 SMC package. Logical asset sizes were 486,393 audio bytes, 5,732 slide bytes, 12,820 anchor bytes and 1,337 MessagePack manifest bytes. The signed container size delta after compression and framing was −17,462 bytes. The matched-audio H.264 and H.265 outputs were 557,338 and 593,534 bytes respectively. SMC decode took 3.39 seconds on this machine. The source was 640×360 and synthetic, so these figures do not establish a compression or visual-quality advantage on real lectures. The report and baseline videos are in `outputs/multislide-demo/baselines/` locally.
+
 ## Validation and milestones
 
 1. Round trip a 10-second static-slide clip. Check 300 frames, 30 fps, readable slide, correct placement and complete audio in a clean folder.

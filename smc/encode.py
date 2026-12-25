@@ -27,13 +27,16 @@ def _check_box(box: tuple[int, int, int, int], width: int, height: int) -> None:
 def encode(source: str | Path, output: str | Path,
            speaker_box: tuple[int, int, int, int], *,
            slide_rgb: tuple[int, int, int] = (255, 255, 255),
+           slide_frames: list[int] | None = None, detect_slides: bool = False,
            ffmpeg: str = "ffmpeg", ffprobe: str = "ffprobe") -> dict:
-    """Create a v1 ZIP package and return its byte and timing report.
+    """Create a v1 ZIP or multi-slide v2 package and return a byte report.
 
     The ROI must cover a blank area of the slide. Its pixels are replaced by
     slide_rgb when constructing the slide plate.
     """
     _check_box(speaker_box, 1280, 720)
+    if slide_frames is not None and detect_slides:
+        raise ValueError("choose manual slide frames or detection")
     if len(slide_rgb) != 3 or any(type(n) is not int or not 0 <= n <= 255
                                    for n in slide_rgb):
         raise ValueError("slide_rgb must contain three integers from 0 to 255")
@@ -46,48 +49,79 @@ def encode(source: str | Path, output: str | Path,
         work = Path(temporary)
         media = normalize_media(source, work / "media", ffmpeg=ffmpeg, ffprobe=ffprobe)
         frames = anchor_frames(media.frame_count)
+        if detect_slides:
+            from .slides import detect_slide_frames
+            slide_frames = detect_slide_frames(media.video, speaker_box, ffmpeg=ffmpeg)
+        multislide = slide_frames is not None
+        boundaries = slide_frames if multislide else [0]
+        if (not boundaries or any(type(n) is not int for n in boundaries)
+                or boundaries[0] != 0 or boundaries != sorted(set(boundaries))
+                or boundaries[-1] >= media.frame_count):
+            raise ValueError("slide frames must be sorted, unique, start at 0 and fit the video")
+        for frame in boundaries[1:]:
+            frames = sorted({*frames, frame - 1, frame})
         ff = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
               "-i", str(media.video)]
-        slide = work / "slide.webp"
-        _run([*ff, "-vf", f"drawbox=x={x}:y={y}:w={w}:h={h}:color={color}:t=fill",
-              "-frames:v", "1", "-c:v", "libwebp", "-lossless", "1", str(slide)])
+        slides = []
+        for i, frame in enumerate(boundaries):
+            slide = work / (f"slide_{i:03d}.webp" if multislide else "slide.webp")
+            _run([*ff, "-vf", f"select='eq(n,{frame})',"
+                  f"drawbox=x={x}:y={y}:w={w}:h={h}:color={color}:t=fill",
+                  "-frames:v", "1", "-c:v", "libwebp", "-lossless", "1", str(slide)])
+            slides.append(slide)
         selection = "+".join(f"eq(n,{frame})" for frame in frames)
         _run([*ff, "-vf", f"select='{selection}',crop={w}:{h}:{x}:{y}",
               "-fps_mode", "passthrough", "-c:v", "libwebp", "-quality", "85",
               "-start_number", "0", str(work / "speaker_%06d.webp")])
         crops = [work / f"speaker_{i:06d}.webp" for i in range(len(frames))]
-        assets = [slide, *crops, media.audio]
+        assets = [*slides, *crops, media.audio]
         sizes = {file.name: file.stat().st_size for file in assets}
         manifest = {
-            "version": 1, "width": 1280, "height": 720, "fps": 30,
-            "frame_count": media.frame_count, "slide": slide.name,
+            "version": 2 if multislide else 1, "width": 1280, "height": 720, "fps": 30,
+            "frame_count": media.frame_count,
             "speaker_box": list(speaker_box),
             "anchors": [{"frame": frame, "file": crop.name}
                         for frame, crop in zip(frames, crops)],
             "audio": media.audio.name,
         }
+        if multislide:
+            manifest["slides"] = [{"frame": frame, "file": slide.name}
+                                  for frame, slide in zip(boundaries, slides)]
+        else:
+            manifest["slide"] = slides[0].name
         validate_manifest(manifest, sizes)
-        manifest_bytes = json.dumps(manifest, indent=2).encode("utf-8")
         archive = work / "package.smc"
-        with ZipFile(archive, "w", compression=ZIP_STORED) as package:
-            package.writestr("manifest.json", manifest_bytes)
-            for file in assets:
-                package.write(file, file.name)
+        if multislide:
+            from .package import write_v2
+            manifest_size = write_v2(archive, manifest, assets)
+        else:
+            manifest_bytes = json.dumps(manifest, indent=2).encode("utf-8")
+            manifest_size = len(manifest_bytes)
+            with ZipFile(archive, "w", compression=ZIP_STORED) as package:
+                package.writestr("manifest.json", manifest_bytes)
+                for file in assets:
+                    package.write(file, file.name)
         total = archive.stat().st_size
         report = {
             "total_bytes": total,
             "source_bytes": Path(source).stat().st_size,
-            "slide_bytes": sizes[slide.name],
+            "slide_bytes": sum(sizes[slide.name] for slide in slides),
+            "slide_count": len(slides),
+            "format_version": manifest["version"],
             "anchor_bytes": sum(sizes[file.name] for file in crops),
             "audio_bytes": sizes[media.audio.name],
-            "manifest_bytes": len(manifest_bytes),
-            "zip_overhead_bytes": total - sum(sizes.values()) - len(manifest_bytes),
+            "manifest_bytes": manifest_size,
             "frame_count": media.frame_count,
             "anchor_count": len(frames),
             "audio_encoding": {"codec": "aac", "target_bitrate": "128k",
                                "sample_rate": 48000, "reencoded": True},
             "source_audio_codec": media.source_probe["audio"].get("codec_name"),
         }
+        if multislide:
+            report["container_size_delta_bytes"] = total - sum(sizes.values()) - manifest_size
+            report["asset_bytes_are_uncompressed"] = True
+        else:
+            report["zip_overhead_bytes"] = total - sum(sizes.values()) - manifest_size
         report["package_to_source_ratio"] = total / report["source_bytes"]
         archive.replace(output)
     report["encode_seconds"] = perf_counter() - started

@@ -9,12 +9,13 @@ import subprocess
 import tempfile
 from time import perf_counter
 from typing import Protocol
-from zipfile import BadZipFile, ZipFile
+from zipfile import BadZipFile
 
 from PIL import Image, ImageOps
 
 from .manifest import ManifestError, validate_manifest
 from .media import MediaError, _run, probe_media
+from .package import open_package
 
 
 class DecodeError(RuntimeError):
@@ -65,9 +66,11 @@ def _fit_crop(image: Image.Image, size: tuple[int, int]) -> Image.Image:
     return ImageOps.pad(image, size, method=Image.Resampling.LANCZOS, color=(0, 0, 0))
 
 
-def _write_video(slide: Image.Image, timeline: CropTimeline, box: list[int],
+def _write_video(slides: list[tuple[int, Image.Image]], timeline: CropTimeline, box: list[int],
                  count: int, fps: int, audio: Path, output: Path, ffmpeg: str) -> None:
     x, y, width, height = box
+    slide = slides[0][1]
+    slide_frames = [frame for frame, _ in slides]
     command = [
         ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
         "-f", "rawvideo", "-pixel_format", "rgb24",
@@ -86,14 +89,17 @@ def _write_video(slide: Image.Image, timeline: CropTimeline, box: list[int],
         try:
             assert process.stdin is not None
             last_crop = None
+            last_slide = None
             pixels = b""
             for index in range(count):
                 crop = timeline.crop_at(index)
-                if crop is not last_crop:
+                slide = slides[bisect_right(slide_frames, index) - 1][1]
+                if crop is not last_crop or slide is not last_slide:
                     canvas = slide.copy()
                     canvas.paste(_fit_crop(crop, (width, height)), (x, y))
                     pixels = canvas.tobytes()
                     last_crop = crop
+                    last_slide = slide
                 process.stdin.write(pixels)
             process.stdin.close()
             code = process.wait()
@@ -116,7 +122,7 @@ def _write_video(slide: Image.Image, timeline: CropTimeline, box: list[int],
 def decode(source: str | Path, output: str | Path, *, mode: str = "hold",
            interpolator: FrameInterpolator | None = None, ffmpeg: str = "ffmpeg",
            ffprobe: str = "ffprobe") -> dict:
-    """Reconstruct an MP4 from a v1 package and return verified stream metadata."""
+    """Reconstruct an MP4 from a v1 or multi-slide v2 package."""
     if mode not in ("hold", "interpolate"):
         raise ValueError("mode must be hold or interpolate")
     if mode == "interpolate" and interpolator is None:
@@ -127,13 +133,18 @@ def decode(source: str | Path, output: str | Path, *, mode: str = "hold",
     try:
         with tempfile.TemporaryDirectory(dir=output.parent) as temporary:
             work = Path(temporary)
-            with ZipFile(source) as package:
-                manifest = json.loads(package.read("manifest.json"))
-                sizes = {entry.filename: entry.file_size for entry in package.infolist()}
-                validate_manifest(manifest, sizes)
-                slide = _image(package.read(manifest["slide"]), manifest["slide"])
-                if slide.size != (manifest["width"], manifest["height"]):
-                    raise DecodeError("Slide dimensions do not match the manifest")
+            with open_package(source) as package:
+                manifest = package.manifest
+                validate_manifest(manifest, package.sizes)
+                slide_entries = (manifest["slides"] if manifest["version"] == 2 else
+                                 [{"frame": 0, "file": manifest["slide"]}])
+                slides = []
+                for entry in slide_entries:
+                    image = _image(package.read(entry["file"]), entry["file"])
+                    if image.size != (manifest["width"], manifest["height"]):
+                        raise DecodeError("Slide dimensions do not match the manifest")
+                    slides.append((entry["frame"], image))
+                slide = slides[0][1]
                 frames = [anchor["frame"] for anchor in manifest["anchors"]]
                 crops = [_image(package.read(anchor["file"]), anchor["file"])
                          for anchor in manifest["anchors"]]
@@ -141,7 +152,7 @@ def decode(source: str | Path, output: str | Path, *, mode: str = "hold",
                 audio.write_bytes(package.read(manifest["audio"]))
             timeline = CropTimeline(frames, crops, interpolator if mode == "interpolate" else None)
             movie = work / "decoded.mp4"
-            _write_video(slide, timeline, manifest["speaker_box"], manifest["frame_count"],
+            _write_video(slides, timeline, manifest["speaker_box"], manifest["frame_count"],
                          manifest["fps"], audio, movie, ffmpeg)
             if not movie.exists() or movie.stat().st_size == 0:
                 raise DecodeError("FFmpeg produced no video")
