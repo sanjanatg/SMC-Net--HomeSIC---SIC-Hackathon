@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SMC-Net · Benchmark Inspector</title>
+  <style>
+    :root { color-scheme: dark; --bg:#0b1220; --panel:#121e30; --line:#273851;
+      --text:#ecf3ff; --muted:#9cafc9; --cyan:#55dfcf; --blue:#779bff; --amber:#f8bd6c; }
+    * { box-sizing:border-box }
+    body { margin:0; background:var(--bg); color:var(--text);
+      font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif }
+    button, .button { font:inherit; color:var(--text); background:#1a2a40;
+      border:1px solid var(--line); border-radius:9px; padding:9px 14px; cursor:pointer }
+    button:hover, .button:hover { border-color:var(--cyan) }
+    button:focus-visible, .button:focus-within { outline:2px solid var(--cyan); outline-offset:3px }
+    .primary { background:var(--cyan); color:#09221f; font-weight:700; border-color:var(--cyan) }
+    header { border-bottom:1px solid var(--line); background:#101a2a }
+    .head, main { max-width:1220px; margin:auto; padding:0 24px }
+    .head { display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap; padding-top:18px; padding-bottom:18px }
+    .brand { display:flex; gap:12px; align-items:center }
+    .mark { width:39px; height:39px; border-radius:11px; display:grid; place-items:center;
+      background:linear-gradient(145deg,#55dfcf,#779bff); color:#0b1220; font-weight:900; font-size:19px }
+    h1,h2,p { margin:0 }
+    h1 { font-size:20px; letter-spacing:-.035em }
+    .muted, .subtitle { color:var(--muted) }
+    .subtitle { font-size:12px }
+    .actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap }
+    input[type=file] { position:absolute; width:1px; height:1px; opacity:0 }
+    main { padding-top:26px; padding-bottom:48px; display:grid; gap:18px }
+    .eyebrow { color:var(--cyan); font-size:11px; font-weight:750; letter-spacing:.15em; text-transform:uppercase }
+    .intro { display:flex; justify-content:space-between; align-items:end; gap:12px; flex-wrap:wrap }
+    .intro h2 { font-size:clamp(26px,4vw,42px); letter-spacing:-.05em; line-height:1.15; margin:4px 0 }
+    .tag { border:1px solid #345a5a; background:#142d31; color:var(--cyan); border-radius:20px; padding:5px 12px; font-size:12px }
+    .kpis { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px }
+    .card { background:var(--panel); border:1px solid var(--line); border-radius:15px; padding:20px; min-width:0 }
+    .label { color:var(--muted); text-transform:uppercase; letter-spacing:.08em; font-weight:650; font-size:11px }
+    .value { font-size:clamp(23px,3vw,34px); font-weight:740; letter-spacing:-.045em; margin:4px 0; font-variant-numeric:tabular-nums }
+    .note { font-size:12px; color:var(--muted) }
+    .section-head { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:15px }
+    h3 { font-size:17px; letter-spacing:-.025em; margin:0 }
+    .pipeline { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:9px }
+    .stage { text-align:left; padding:12px; background:#18263b; min-height:92px }
+    .stage[aria-pressed=true] { border-color:var(--cyan); background:#173538 }
+    .step { display:block; color:var(--cyan); font-size:11px; letter-spacing:.1em; font-weight:700; margin-bottom:5px }
+    .stage strong { display:block; font-size:14px }
+    .detail { margin-top:12px; padding:12px 14px; background:#0d1727; border-radius:9px; color:var(--muted); font-size:13px }
+    .columns { display:grid; grid-template-columns:1.15fr .85fr; gap:18px }
+    .bar-row { margin:14px 0 }
+    .bar-label { display:flex; justify-content:space-between; gap:8px; font-size:13px; margin-bottom:5px }
+    .track { height:13px; border-radius:5px; background:#223149; overflow:hidden }
+    .fill { height:100%; border-radius:5px; background:var(--blue) }
+    .fill.smc { background:var(--cyan) }
+    .fill.hevc { background:var(--amber) }
+    .mono { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-variant-numeric:tabular-nums }
+    .metric { display:flex; justify-content:space-between; align-items:baseline; border-bottom:1px solid var(--line); padding:10px 0; gap:10px }
+    .metric:last-child { border-bottom:0 }
+    .table-wrap { overflow:auto }
+    table { width:100%; border-collapse:collapse; font-size:13px; white-space:nowrap }
+    th,td { text-align:left; padding:11px 10px; border-bottom:1px solid var(--line) }
+    th { color:var(--muted); font-size:11px; letter-spacing:.06em; text-transform:uppercase }
+    tr:last-child td { border-bottom:0 }
+    .pill { display:inline-block; padding:3px 8px; border-radius:14px; background:#20354a; color:var(--cyan); font-size:11px }
+    .log { max-height:125px; overflow:auto; color:var(--muted); font-size:12px; white-space:pre-wrap }
+    footer { text-align:center; color:var(--muted); font-size:12px }
+    @media(max-width:850px) { .kpis { grid-template-columns:repeat(2,1fr) } .columns { grid-template-columns:1fr } .pipeline { grid-template-columns:repeat(3,1fr) } }
+    @media(max-width:480px) { .head,main { padding-left:14px; padding-right:14px } .card { padding:14px } .pipeline { grid-template-columns:repeat(2,1fr) } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="head">
+      <div class="brand"><div class="mark" aria-hidden="true">S</div>
+        <div><h1>SMC-Net Inspector</h1><div class="subtitle">Team HomeSic · Codec evaluation</div></div>
+      </div>
+      <div class="actions">
+        <label class="button primary">Load JSON<input id="files" type="file" accept=".json,application/json" multiple></label>
+        <button id="reset">Reset</button><button id="copy">Copy CLI</button>
+      </div>
+    </div>
+  </header>
+  <main>
+    <section class="intro">
+      <div><div class="eyebrow">Benchmark workspace</div><h2>Pipeline inspector</h2>
+        <p class="muted" id="description">47.37 s · supplied talking-head stress test</p></div>
+      <span class="tag" id="source">Reference run</span>
+    </section>
+    <section class="kpis" aria-label="Run highlights">
+      <div class="card"><div class="label">Clip duration</div><div class="value" id="duration"></div><div class="note" id="frames"></div></div>
+      <div class="card"><div class="label">SMC package</div><div class="value" id="size"></div><div class="note" id="saving"></div></div>
+      <div class="card"><div class="label">Hold reconstruction</div><div class="value" id="hold"></div><div class="note" id="holdNote"></div></div>
+      <div class="card"><div class="label">RIFE reconstruction</div><div class="value" id="rife"></div><div class="note" id="rifeNote"></div></div>
+    </section>
+    <section class="card">
+      <div class="section-head"><div><div class="eyebrow">Architecture</div><h3>Pipeline stages</h3></div>
+        <button id="walk">Walk through stages</button></div>
+      <div class="pipeline" id="pipeline"></div><div class="detail" id="detail" aria-live="polite"></div>
+      <p class="note" style="margin-top:8px">Interactive architecture walkthrough. This browser does not execute the codec.</p>
+    </section>
+    <div class="columns">
+      <section class="card"><div class="eyebrow">Storage</div><h3>Package size comparison</h3>
+        <div id="bars"></div><p class="note">Decimal MB · SMC hold and RIFE share the same package.</p>
+      </section>
+      <section class="card"><div class="eyebrow">Payload</div><h3>Logical asset bytes</h3>
+        <div id="assets"></div><p class="note" style="margin-top:10px">V2 compresses the combined payload. Logical asset sizes are measured before Zstandard compression.</p>
+      </section>
+    </div>
+    <section class="card">
+      <div class="section-head"><div><div class="eyebrow">Measurements</div><h3>Codec comparison</h3></div></div>
+      <div class="table-wrap"><table><thead><tr><th>Method</th><th>File bytes</th><th>Reconstruct</th><th>Video encode</th><th>Peak GPU*</th></tr></thead>
+        <tbody id="rows"></tbody></table></div>
+      <p class="note" style="margin-top:10px">* Sampled device-wide memory during SMC reconstruction. Codec encode and SMC reconstruction measure different operations.</p>
+    </section>
+    <section class="card"><div class="section-head"><h3>Activity</h3></div><div class="log mono" id="log" role="log" aria-live="polite"></div></section>
+    <footer>Load the repo's benchmark.json and motion-comparison.json together for a new run.</footer>
+  </main>
+  <script>
+    const $ = id => document.getElementById(id);
+    const stages = [
+      ["Probe & normalize","FFprobe inspects streams. FFmpeg produces a 720p, 30 fps timeline and aligned AAC."],
+      ["Split layers","The encoder saves slide plates and speaker crops from the configured ROI."],
+      ["Pack .smc","V1 uses ZIP/JSON. V2 uses MessagePack and Zstandard with slide and cut metadata."],
+      ["Reconstruct","Hold repeats the latest crop. Optional local RIFE estimates motion between anchors."],
+      ["Verify & mux","FFmpeg writes the MP4. Stream metadata, frame count and audio are checked."]
+    ];
+    const reference = () => ({
+      frames:1421, fps:30, width:1280, height:720, description:"supplied talking-head stress test",
+      bytes:2180461, audio:764645, slides:34592, anchors:1421828,
+      hold:{seconds:8.5177411, peak:865}, rife:{seconds:272.1496749, peak:1069},
+      h264:{bytes:4222517, seconds:5.1948747}, h265:{bytes:2146769, seconds:32.7507814}
+    });
+    let run = reference(), timer = null, selected = 0;
+    const number = n => Number.isFinite(n) ? n.toLocaleString("en-US") : "—";
+    const seconds = n => Number.isFinite(n) ? n.toFixed(2)+" s" : "—";
+    const mb = n => Number.isFinite(n) ? (n/1e6).toFixed(2)+" MB" : "—";
+    function log(text) {
+      $("log").textContent += "["+new Date().toLocaleTimeString()+"] "+text+"\n";
+      $("log").scrollTop = $("log").scrollHeight;
+    }
+    function stage(index) {
+      selected=index;
+      $("pipeline").replaceChildren();
+      stages.forEach(([name],i) => {
+        const button=document.createElement("button"); button.className="stage";
+        button.setAttribute("aria-pressed",String(i===index));
+        const step=document.createElement("span"); step.className="step"; step.textContent="0"+(i+1);
+        const title=document.createElement("strong"); title.textContent=name;
+        button.append(step,title); button.onclick=()=>{ stop(); stage(i); }; $("pipeline").append(button);
+      });
+      $("detail").textContent=stages[index][1];
+    }
+    function stop() { clearInterval(timer); timer=null; $("walk").textContent="Walk through stages"; }
+    function metric(label,value) {
+      const row=document.createElement("div"); row.className="metric";
+      const a=document.createElement("span"), b=document.createElement("strong");
+      a.textContent=label; b.className="mono"; b.textContent=number(value)+" B"; row.append(a,b); return row;
+    }
+    function render() {
+      const duration=run.frames/run.fps;
+      $("description").textContent=duration.toFixed(2)+" s · "+run.description;
+      $("duration").textContent=duration.toFixed(2)+" s";
+      $("frames").textContent=number(run.frames)+" frames · "+run.width+"×"+run.height+" @ "+run.fps+" fps";
+      $("size").textContent=mb(run.bytes);
+      const savings=run.h264?.bytes ? (1-run.bytes/run.h264.bytes)*100 : null;
+      $("saving").textContent=savings===null ? "Total container bytes" :
+        Math.abs(savings).toFixed(1)+"% "+(savings>=0?"smaller":"larger")+" than H.264";
+      for (const mode of ["hold","rife"]) {
+        $(mode).textContent=seconds(run[mode]?.seconds);
+        $(mode+"Note").textContent=run[mode]?.seconds ?
+          (run.frames/run[mode].seconds).toFixed(1)+" fps · "+(run[mode].peak==null?"GPU not measured":number(run[mode].peak)+" MiB peak") : "Load motion report";
+      }
+      $("bars").replaceChildren();
+      const entries=[["SMC v2",run.bytes,"smc"],["H.264",run.h264?.bytes,""],["H.265",run.h265?.bytes,"hevc"]].filter(e=>Number.isFinite(e[1]));
+      const max=Math.max(1,...entries.map(e=>e[1]));
+      entries.forEach(([label,bytes,cls])=>{
+        const row=document.createElement("div"); row.className="bar-row";
+        const title=document.createElement("div"); title.className="bar-label";
+        const a=document.createElement("span"), b=document.createElement("span"); a.textContent=label; b.textContent=mb(bytes); b.className="mono";
+        title.append(a,b);
+        const track=document.createElement("div"); track.className="track";
+        const fill=document.createElement("div"); fill.className="fill "+cls; fill.style.width=(100*bytes/max)+"%";
+        track.append(fill); row.append(title,track); $("bars").append(row);
+      });
+      $("assets").replaceChildren(metric("Audio",run.audio),metric("Slides",run.slides),metric("Anchors",run.anchors));
+      $("rows").replaceChildren();
+      const rows=[
+        ["SMC Hold",run.bytes,run.hold?.seconds,null,run.hold?.peak],
+        ["SMC RIFE",run.bytes,run.rife?.seconds,null,run.rife?.peak],
+        ["H.264",run.h264?.bytes,null,run.h264?.seconds,null],
+        ["H.265",run.h265?.bytes,null,run.h265?.seconds,null]
+      ];
+      rows.forEach(([name,bytes,recon,enc,peak])=>{
+        const tr=document.createElement("tr");
+        [name,Number.isFinite(bytes)?number(bytes)+" B":"—",seconds(recon),seconds(enc),
+          Number.isFinite(peak)?number(peak)+" MiB":"—"].forEach(v=>{
+          const td=document.createElement("td"); td.textContent=v; tr.append(td);
+        }); $("rows").append(tr);
+      });
+    }
+    function loadBenchmark(data) {
+      const smc=data.smc;
+      if (!smc || !Number.isFinite(smc.bytes) || !Number.isFinite(data.frame_count) || !data.fps) return false;
+      run={frames:data.frame_count,fps:data.fps,width:smc.decode?.width??1280,height:smc.decode?.height??720,
+        description:"loaded codec benchmark",bytes:smc.bytes,audio:data.audio_bytes,slides:smc.slide_bytes,anchors:smc.anchor_bytes,
+        hold:{seconds:smc.decode?.decode_seconds},h264:{bytes:data.baselines?.h264?.bytes,seconds:data.baselines?.h264?.encode_seconds},
+        h265:{bytes:data.baselines?.h265?.bytes,seconds:data.baselines?.h265?.encode_seconds}};
+      return true;
+    }
+    function loadMotion(data) {
+      if (!data.modes?.hold || !data.modes?.rife || !data.fps || !data.frame_count) return false;
+      if (data.frame_count!==run.frames || data.fps!==run.fps) throw Error("Motion report timeline differs from the loaded benchmark.");
+      for (const mode of ["hold","rife"]) run[mode]={seconds:data.modes[mode].decode_seconds,peak:data.modes[mode].gpu_memory?.peak_mib};
+      return true;
+    }
+    $("files").addEventListener("change",async e=>{
+      try {
+        const files=await Promise.all([...e.target.files].map(async f=>({name:f.name,data:JSON.parse(await f.text())})));
+        files.sort((a,b)=>Number(Boolean(b.data.smc))-Number(Boolean(a.data.smc)));
+        for (const f of files) {
+          if (!loadBenchmark(f.data) && !loadMotion(f.data)) throw Error("Unrecognized report: "+f.name);
+          $("source").textContent="Loaded reports"; log("Loaded "+f.name);
+        }
+        render();
+      } catch (err) { log("Load failed: "+err.message); render(); }
+      e.target.value="";
+    });
+    $("walk").onclick=()=>{
+      if (timer) { stop(); return; }
+      let i=0; stage(i); log("Architecture walkthrough started."); $("walk").textContent="Stop walkthrough";
+      timer=setInterval(()=>{ if (++i>=stages.length) { stop(); log("Walkthrough complete."); } else stage(i); },900);
+    };
+    $("reset").onclick=()=>{ stop(); run=reference(); $("source").textContent="Reference run"; $("log").textContent=""; stage(0); render(); log("Reference run restored."); };
+    $("copy").onclick=async()=>{
+      const command="python -m smc encode lecture.mp4 -o lecture.smc --roi 960,504,288,162 --slide-frames 0,450,900\npython -m smc benchmark lecture.mp4 lecture.smc -o outputs/benchmark";
+      try { await navigator.clipboard.writeText(command); log("CLI commands copied."); }
+      catch { log("Copy these commands:\n"+command); }
+    };
+    stage(selected); render(); log("Loaded reference telemetry from the 47.37 s stress test.");
+  </script>
+</body>
+</html>
