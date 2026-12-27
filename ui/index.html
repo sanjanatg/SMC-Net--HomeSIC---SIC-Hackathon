@@ -40,7 +40,17 @@
     .section-head { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:15px }
     h3 { font-size:17px; letter-spacing:-.025em; margin:0 }
     .pipeline { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:9px }
-    .stage { text-align:left; padding:12px; background:#18263b; min-height:92px }
+    .stage { text-align:left; padding:12px; background:#18263b; min-height:108px; position:relative }
+    .stage svg { width:29px; height:29px; display:block; margin-bottom:8px; stroke:var(--cyan);
+      fill:none; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round }
+    .flow-title { font-size:12px; color:var(--muted); margin-bottom:12px }
+    .stack { display:flex; overflow:hidden; height:22px; border-radius:6px; background:#223149; margin:16px 0 8px }
+    .stack span { min-width:0; transition:width .2s }
+    .swatch { width:10px; height:10px; display:inline-block; border-radius:3px; margin-right:8px }
+    .next { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin-top:14px }
+    .next article { background:#18263b; border:1px solid var(--line); border-radius:10px; padding:14px }
+    .next h4 { margin:4px 0 6px }
+    .next p { color:var(--muted); font-size:13px }
     .stage[aria-pressed=true] { border-color:var(--cyan); background:#173538 }
     .step { display:block; color:var(--cyan); font-size:11px; letter-spacing:.1em; font-weight:700; margin-bottom:5px }
     .stage strong { display:block; font-size:14px }
@@ -64,7 +74,7 @@
     .log { max-height:125px; overflow:auto; color:var(--muted); font-size:12px; white-space:pre-wrap }
     footer { text-align:center; color:var(--muted); font-size:12px }
     @media(max-width:850px) { .kpis { grid-template-columns:repeat(2,1fr) } .columns { grid-template-columns:1fr } .pipeline { grid-template-columns:repeat(3,1fr) } }
-    @media(max-width:480px) { .head,main { padding-left:14px; padding-right:14px } .card { padding:14px } .pipeline { grid-template-columns:repeat(2,1fr) } }
+    @media(max-width:480px) { .head,main { padding-left:14px; padding-right:14px } .card { padding:14px } .pipeline,.next { grid-template-columns:repeat(2,1fr) } }
   </style>
 </head>
 <body>
@@ -94,6 +104,7 @@
     <section class="card">
       <div class="section-head"><div><div class="eyebrow">Architecture</div><h3>Pipeline stages</h3></div>
         <button id="walk">Walk through stages</button></div>
+      <p class="flow-title">Source video → Compact representation → Playable reconstruction</p>
       <div class="pipeline" id="pipeline"></div><div class="detail" id="detail" aria-live="polite"></div>
       <p class="note" style="margin-top:8px">Interactive architecture walkthrough. This browser does not execute the codec.</p>
     </section>
@@ -102,6 +113,7 @@
         <div id="bars"></div><p class="note">Decimal MB · SMC hold and RIFE share the same package.</p>
       </section>
       <section class="card"><div class="eyebrow">Payload</div><h3>Logical asset bytes</h3>
+        <div id="stack" class="stack" role="img" aria-label="Logical asset size distribution"></div>
         <div id="assets"></div><p class="note" style="margin-top:10px">V2 compresses the combined payload. Logical asset sizes are measured before Zstandard compression.</p>
       </section>
     </div>
@@ -112,6 +124,15 @@
       <p class="note" style="margin-top:10px">* Sampled device-wide memory during SMC reconstruction. Codec encode and SMC reconstruction measure different operations.</p>
     </section>
     <section class="card"><div class="section-head"><h3>Activity</h3></div><div class="log mono" id="log" role="log" aria-live="polite"></div></section>
+    <section class="card">
+      <div class="eyebrow">Problem 3 · Roadmap</div><h3>Next development steps</h3>
+      <div class="next">
+        <article><div class="label">01 · First</div><h4>Timed dialogue</h4><p>Extract word timestamps with local Whisper or a hosted transcription API.</p></article>
+        <article><div class="label">02 · Selection</div><h4>Event-aware anchors</h4><p>Capture slide transitions and meaningful speaker movement around events.</p></article>
+        <article><div class="label">03 · Optional</div><h4>Scene descriptions</h4><p>Use a local or hosted vision model to label representative frames. Keep labels approximate.</p></article>
+        <article><div class="label">04 · Evidence</div><h4>Compare quality</h4><p>Measure term retention, continuity, sync, size and compute against fixed sampling.</p></article>
+      </div>
+    </section>
     <footer>Load the repo's benchmark.json and motion-comparison.json together for a new run.</footer>
   </main>
   <script>
@@ -122,6 +143,13 @@
       ["Pack .smc","V1 uses ZIP/JSON. V2 uses MessagePack and Zstandard with slide and cut metadata."],
       ["Reconstruct","Hold repeats the latest crop. Optional local RIFE estimates motion between anchors."],
       ["Verify & mux","FFmpeg writes the MP4. Stream metadata, frame count and audio are checked."]
+    ];
+    const icons = [
+      '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 22h6M12 19v3"/>',
+      '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 15h18M14 15v6"/>',
+      '<path d="m3 7 9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10"/>',
+      '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m10 8 6 4-6 4z"/>',
+      '<path d="m4 12 5 5L20 6"/><circle cx="12" cy="12" r="10"/>'
     ];
     const reference = () => ({
       frames:1421, fps:30, width:1280, height:720, description:"supplied talking-head stress test",
@@ -145,7 +173,10 @@
         button.setAttribute("aria-pressed",String(i===index));
         const step=document.createElement("span"); step.className="step"; step.textContent="0"+(i+1);
         const title=document.createElement("strong"); title.textContent=name;
-        button.append(step,title); button.onclick=()=>{ stop(); stage(i); }; $("pipeline").append(button);
+        const icon=document.createElementNS("http://www.w3.org/2000/svg","svg");
+        icon.setAttribute("viewBox","0 0 24 24"); icon.setAttribute("aria-hidden","true");
+        icon.innerHTML=icons[i];
+        button.append(icon,step,title); button.onclick=()=>{ stop(); stage(i); }; $("pipeline").append(button);
       });
       $("detail").textContent=stages[index][1];
     }
@@ -182,6 +213,18 @@
         track.append(fill); row.append(title,track); $("bars").append(row);
       });
       $("assets").replaceChildren(metric("Audio",run.audio),metric("Slides",run.slides),metric("Anchors",run.anchors));
+      $("stack").replaceChildren();
+      const parts=[["Audio",run.audio,"#779bff"],["Slides",run.slides,"#55dfcf"],["Anchors",run.anchors,"#f8bd6c"]]
+        .filter(p=>Number.isFinite(p[1]) && p[1]>0);
+      const sum=parts.reduce((n,p)=>n+p[1],0);
+      parts.forEach(([name,value,color])=>{
+        const segment=document.createElement("span"); segment.style.width=(100*value/sum)+"%";
+        segment.style.background=color; segment.title=name+": "+number(value)+" B"; $("stack").append(segment);
+      });
+      [...$("assets").children].forEach((row,i)=>{
+        const swatch=document.createElement("i"); swatch.className="swatch";
+        swatch.style.background=["#779bff","#55dfcf","#f8bd6c"][i]; row.firstChild.prepend(swatch);
+      });
       $("rows").replaceChildren();
       const rows=[
         ["SMC Hold",run.bytes,run.hold?.seconds,null,run.hold?.peak],

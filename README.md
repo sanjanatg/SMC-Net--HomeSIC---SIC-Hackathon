@@ -1,34 +1,63 @@
-# SMC-Net
+# SMC-Net · Team HomeSic
 
-An experimental lecture-video codec that stores slide plates, speaker anchors and audio in a self-contained `.smc` package.
+An experimental semantic media codec for the Samsung Innovation Campus GenAI Hackathon, Problem 3. The goal is to preserve a lecture's meaning and continuity using selected visual references and timing information.
 
-## Current status
+## Current implementation
 
-The encoder design is documented in [docs/encoder-design.md](docs/encoder-design.md). The v1 manifest validator, media normalizer, fixed-anchor ZIP encoder and hold-based MP4 decoder are implemented.
+- Local FFmpeg normalization, fixed speaker crops, slide detection and v1 ZIP/JSON or experimental v2 MessagePack/Zstandard packaging.
+- Hold reconstruction and optional local RIFE interpolation.
+- H.264/H.265 benchmarks, byte accounting and motion comparisons.
+- [Visual inspector](ui/index.html) and [recording checklist](docs/slide-webcam-checklist.md).
 
-Run the validator tests with `python -m unittest discover -s tests`.
+The current package primarily stores images and AAC. Timestamped dialogue, semantic events and event-aware selection are the next milestones. They are not implemented yet.
 
-## References
+## Two options for semantic extraction
 
-- [Architecture proposal](concept-files/Hybrid_Codec_Architecture.pdf)
-- [Technical plan](concept-files/SMC-Net%20Architecture%20and%20Technical%20Plan.pdf)
-- [Beginner guide](concept-files/SMC-Net%20Beginner%20Build%20Guide.pdf)
+| | API-key option | Local option |
+| --- | --- | --- |
+| Speech | Hosted transcription API | faster-whisper small, CPU INT8 |
+| Scene and action metadata | Hosted vision-language API | Qwen2-VL-2B-Instruct |
+| Execution | Network and provider account required | Download weights once, then run offline |
+| Trade-off | Usage charges and media sent to provider | Local setup, memory and inference time |
+| Suggested role | Optional comparison with consent | Primary reproducible demo path |
 
-## Encode a local lecture
+The API option is a proposed integration. Store keys in environment variables, never in the repository or `.smc` packages. Select a provider and check its data handling and cost before sending recordings. The local option uses [faster-whisper](https://github.com/SYSTRAN/faster-whisper) and [Qwen2-VL-2B-Instruct](https://huggingface.co/Qwen/Qwen2-VL-2B-Instruct). On the RTX 3050 6 GB, run passes sequentially and measure Qwen's memory before enabling it by default.
 
-```text
+Both options should emit the same timestamped event schema. Treat generated descriptions as approximate and preserve actual slide pixels and cut boundaries.
+
+## Visual pipeline
+
+Input video → Normalize → Extract slides and speaker anchors → Add timed semantic events (planned) → Package → Reconstruct
+
+Open [ui/index.html](ui/index.html) directly in a browser. Load benchmark and motion JSON reports to inspect results. The dashboard illustrates the pipeline and does not execute Python.
+
+## Run the existing codec
+
+```powershell
+python -m pip install -r requirements.txt
 python -m smc encode lecture.mp4 -o lecture.smc --roi 960,504,288,162
 python -m smc decode lecture.smc -o reconstructed.mp4
-python -m smc encode lecture.mp4 -o slides.smc --roi 960,504,288,162 --slide-frames 0,450,900
 python -m smc encode lecture.mp4 -o slides.smc --roi 960,504,288,162 --detect-slides
 python -m smc benchmark lecture.mp4 slides.smc -o outputs/benchmark
-python -m smc compare-motion slides.smc -o outputs/motion --rife-exe PATH_TO_EXE --rife-model PATH_TO_RIFE_V4_MODEL
 ```
 
-FFmpeg and FFprobe must be on PATH or supplied with `--ffmpeg` and `--ffprobe`. The ROI uses coordinates in the normalized 1280×720 image. It must cover a blank slide region. The default fill is white, and `--slide-color` accepts a six-digit RGB value. The command prints a JSON byte and timing report.
+Install FFmpeg and FFprobe on PATH or pass `--ffmpeg` and `--ffprobe`. The ROI is measured after normalization to 1280×720. The slide fill assumes a blank uniform region behind the webcam. Run `python -m pytest -q` with pytest and FFmpeg installed.
 
-Install the decoder dependency with `python -m pip install -r requirements.txt`. The decoder holds each saved speaker crop until the next anchor and prints verified stream metadata and elapsed time. Run tests with `python -m pytest -q` when pytest and FFmpeg are installed.
+Optional RIFE requires a local NCNN Vulkan executable and compatible v4 model. See [motion evaluation](docs/motion-evaluation.md).
 
-Multi-slide encoding uses the experimental v2 MessagePack/Zstandard format. Supply exact slide start frames or try the thumbnail-difference detector and review its cuts. The benchmark writes H.264/H.265 MP4s and a JSON report using the same packaged AAC stream.
+## Next steps
 
-For local RIFE comparison, supply a compatible NCNN Vulkan executable and v4 model directory. See [motion evaluation](docs/motion-evaluation.md). The default decoder remains hold-based.
+1. Add timestamped ASR and a shared event schema with start/end, dialogue, reference frame, importance and reconstruction policy.
+2. Select anchors around slide changes and measured speaker motion. Compare fixed, cut-only and adaptive sampling at similar byte budgets.
+3. Add gated local VLM metadata and an optional API adapter behind the same interface.
+4. Evaluate term retention, slide readability, event preservation, boundary jumps, A/V sync, latency and memory on held-out clips.
+5. Simplify the visual demo around source versus reconstruction, event timeline and size/compute comparisons. Keep advanced logs optional.
+
+## Evidence and references
+
+- [Problem statements](concept-files/SIC_Hackathon_GenAI_Problem_Statements.pdf), Problem 3
+- [Architecture proposal](concept-files/Hybrid_Codec_Architecture.pdf)
+- [Encoder design](docs/encoder-design.md)
+- [Real recording evaluation](docs/real-lecture-evaluation.md)
+
+The supplied talking-head stress test lacks slides. A slide-and-webcam benchmark is still needed. Hold remains the default because RIFE distorted captions and took substantially longer on that clip.
