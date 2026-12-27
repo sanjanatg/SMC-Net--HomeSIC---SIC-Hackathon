@@ -11,6 +11,61 @@ An experimental semantic media codec for the Samsung Innovation Campus GenAI Hac
 
 The current package primarily stores images and AAC. Timestamped dialogue, semantic events and event-aware selection are the next milestones. They are not implemented yet.
 
+### What has been built
+
+| Component | Implementation |
+| --- | --- |
+| Media preparation | `smc/media.py` probes streams, normalizes to 720p/30 fps with padding, aligns AAC and optionally exports 16 kHz mono WAV. |
+| Encoder | `smc/encode.py` saves slide plates and fixed speaker anchors, supports manual or detected slide boundaries, and reports byte counts. |
+| Container | `smc/manifest.py` validates timing, ROI and asset sizes. `smc/package.py` reads v1 ZIP/JSON and v2 MessagePack/Zstandard. |
+| Decoder | `smc/decode.py` composites held crops and muxes audio. Optional `smc/rife.py` runs local RIFE NCNN Vulkan interpolation. |
+| Evaluation | `smc/benchmark.py` compares H.264/H.265 using matched AAC. `smc/motion_compare.py` reports hold/RIFE timing, sampled GPU memory and visual review sheets. |
+| Demo | `ui/index.html` is a standalone dashboard with report loading, pipeline diagrams and a roadmap. |
+| Evidence | Synthetic integration tests and a 47.37 s talking-head evaluation are documented in [real-lecture evaluation](docs/real-lecture-evaluation.md). |
+
+The current implementation uses a fixed ROI and solid slide fill. Semantic extraction and adaptive event selection remain planned. The decoder currently targets trusted local packages.
+
+## Environment setup
+
+Use Python 3.10 or later. Create an isolated environment from the repository root.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+On macOS/Linux use `python3 -m venv .venv` and `.venv/bin/python` in place of the Windows interpreter path. Using the environment's interpreter directly avoids PowerShell activation-policy changes. The `.venv/` directory is ignored by Git.
+
+### Installed components
+
+| Dependency | Purpose | Installation |
+| --- | --- | --- |
+| Pillow | Image loading and compositing | `requirements.txt` |
+| msgpack | V2 manifest and binary payload | `requirements.txt` |
+| zstandard | V2 compression | `requirements.txt` |
+| pytest | Test runner | `requirements-dev.txt` |
+| FFmpeg / FFprobe | Media conversion, probing and muxing | External executables |
+| RIFE NCNN Vulkan v4.6 | Optional local interpolation | External runtime and model directory |
+
+The project machine used Python 3.10, FFmpeg 6.0 and an RTX 3050 Laptop GPU with 6 GB VRAM. FFmpeg and the optional RIFE runtime were downloaded into the ignored `.cache/` directory. They are not included in the repository or installed by pip. The baseline runs on CPU. Whisper and Qwen are planned integrations and are not required or installed by the project requirements.
+
+Install [FFmpeg](https://ffmpeg.org/download.html) with libx264 support and ensure `ffmpeg` and `ffprobe` are on PATH, or pass their executable paths with `--ffmpeg` and `--ffprobe`. For RIFE setup and runtime provenance see [motion evaluation](docs/motion-evaluation.md).
+
+To include media integration tests, set the executable paths in PowerShell if they are outside PATH.
+
+```powershell
+$env:SMC_FFMPEG = "C:\path\to\ffmpeg.exe"
+$env:SMC_FFPROBE = "C:\path\to\ffprobe.exe"
+# Optional GPU integration test
+$env:SMC_RIFE_EXE = "C:\path\to\rife-ncnn-vulkan.exe"
+$env:SMC_RIFE_MODEL = "C:\path\to\rife-v4.6"
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+Tests requiring missing external tools are skipped. The RIFE integration test also requires a compatible Vulkan device.
+
 ## Two options for semantic extraction
 
 | | API-key option | Local option |
