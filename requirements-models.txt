@@ -1,0 +1,5 @@
+# Optional local inference. Install separately from the CPU baseline.
+faster-whisper>=1.0,<2
+torch>=2.2
+transformers>=4.45,<5
+torchvision>=0.17

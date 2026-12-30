@@ -69,6 +69,12 @@ def validate_manifest(manifest: Any, asset_sizes: Mapping[str, int]) -> None:
                 raise ManifestError("shot cuts require anchors on both sides")
             previous = frame
         return
+    if "metadata" in manifest:
+        from .semantic import validate_metadata
+        try:
+            validate_metadata(manifest["metadata"], _integer(manifest.get("frame_count"), "frame_count", 1) / 30)
+        except ValueError as exc:
+            raise ManifestError(str(exc)) from exc
     assets = asset_sizes
     if _integer(manifest.get("version"), "version", 1) != 1:
         raise ManifestError("unsupported manifest version")

@@ -77,13 +77,15 @@ def probe_media(path: str | Path, ffprobe: str = "ffprobe") -> dict:
 
 
 def normalize_media(source: str | Path, output_dir: str | Path, *,
-                    asr: bool = False, ffmpeg: str = "ffmpeg",
+                    asr: bool = False, audio_kbps: int = 128, ffmpeg: str = "ffmpeg",
                     ffprobe: str = "ffprobe") -> NormalizedMedia:
     """Produce video-only CFR MP4 and aligned AAC, with optional ASR WAV.
 
     Audio is re-encoded to permit sample alignment and padding. Output duration
     follows the normalized video's decoded frame count.
     """
+    if type(audio_kbps) is not int or not 16 <= audio_kbps <= 320:
+        raise ValueError("audio_kbps must be an integer from 16 to 320")
     source = Path(source).resolve()
     info = probe_media(source, ffprobe)
     if info["audio"] is None:
@@ -115,8 +117,10 @@ def normalize_media(source: str | Path, output_dir: str | Path, *,
                     f"atrim=end={duration},asetpts=PTS-STARTPTS")
 
         audio = work / "audio.m4a"
-        _run([*base, "-map", "0:a:0", "-vn", "-af", audio_filter(48000),
-              "-c:a", "aac", "-b:a", "128k", str(audio)])
+        rate = 24000 if audio_kbps <= 64 else 48000
+        channels = ["-ac", "1"] if audio_kbps <= 64 else []
+        _run([*base, "-map", "0:a:0", "-vn", "-af", audio_filter(rate),
+              "-c:a", "aac", "-b:a", f"{audio_kbps}k", *channels, str(audio)])
         wav = work / "audio.wav"
         if asr:
             _run([*base, "-map", "0:a:0", "-vn", "-af", audio_filter(16000),

@@ -123,14 +123,21 @@
         <tbody id="rows"></tbody></table></div>
       <p class="note" style="margin-top:10px">* Sampled device-wide memory during SMC reconstruction. Codec encode and SMC reconstruction measure different operations.</p>
     </section>
+    <section class="card">
+      <div class="section-head"><h3>Package timeline</h3></div>
+      <p>Load inspection JSON exported by the codec to view anchors, slide changes and topics.</p>
+      <label class="button">Load inspection<input id="inspection" type="file" accept=".json,application/json" hidden></label>
+      <div id="timeline" style="position:relative;height:20px;background:#243852;border-radius:5px;margin:18px 0"></div>
+      <div id="topics"></div>
+    </section>
     <section class="card"><div class="section-head"><h3>Activity</h3></div><div class="log mono" id="log" role="log" aria-live="polite"></div></section>
     <section class="card">
-      <div class="eyebrow">Problem 3 · Roadmap</div><h3>Next development steps</h3>
+      <div class="eyebrow">Problem 3 · Evaluation</div><h3>Review checklist</h3>
       <div class="next">
-        <article><div class="label">01 · First</div><h4>Timed dialogue</h4><p>Extract word timestamps with local Whisper or a hosted transcription API.</p></article>
-        <article><div class="label">02 · Selection</div><h4>Event-aware anchors</h4><p>Capture slide transitions and meaningful speaker movement around events.</p></article>
-        <article><div class="label">03 · Optional</div><h4>Scene descriptions</h4><p>Use a local or hosted vision model to label representative frames. Keep labels approximate.</p></article>
-        <article><div class="label">04 · Evidence</div><h4>Compare quality</h4><p>Measure term retention, continuity, sync, size and compute against fixed sampling.</p></article>
+        <article><div class="label">01</div><h4>Slide clarity</h4><p>Check small text and equations after WebP encoding.</p></article>
+        <article><div class="label">02</div><h4>Motion</h4><p>Review speaker movement with hold and optional RIFE reconstruction.</p></article>
+        <article><div class="label">03</div><h4>Timing</h4><p>Verify audio alignment and inspect timed dialogue and topics.</p></article>
+        <article><div class="label">04</div><h4>Compression</h4><p>Compare actual package size and compute with matched-audio baselines.</p></article>
       </div>
     </section>
     <footer>Load the repo's benchmark.json and motion-comparison.json together for a new run.</footer>
@@ -201,7 +208,7 @@
           (run.frames/run[mode].seconds).toFixed(1)+" fps · "+(run[mode].peak==null?"GPU not measured":number(run[mode].peak)+" MiB peak") : "Load motion report";
       }
       $("bars").replaceChildren();
-      const entries=[["SMC v2",run.bytes,"smc"],["H.264",run.h264?.bytes,""],["H.265",run.h265?.bytes,"hevc"]].filter(e=>Number.isFinite(e[1]));
+      const entries=[["SMC",run.bytes,"smc"],["H.264",run.h264?.bytes,""],["H.265",run.h265?.bytes,"hevc"]].filter(e=>Number.isFinite(e[1]));
       const max=Math.max(1,...entries.map(e=>e[1]));
       entries.forEach(([label,bytes,cls])=>{
         const row=document.createElement("div"); row.className="bar-row";
@@ -255,6 +262,35 @@
       for (const mode of ["hold","rife"]) run[mode]={seconds:data.modes[mode].decode_seconds,peak:data.modes[mode].gpu_memory?.peak_mib};
       return true;
     }
+    $("inspection").addEventListener("change", async e=>{
+      try {
+        const file=e.target.files[0]; if (!file) return;
+        const data=JSON.parse(await file.text()), m=data.manifest;
+        if (!m || !Number.isFinite(m.frame_count) || m.frame_count<1 || !m.fps) throw Error("Invalid inspection JSON");
+        const timeline=$("timeline"); timeline.replaceChildren();
+        for (const [items,color,label] of [[m.anchors??[],"#f8bd6c","Speaker anchor"],
+                                            [m.slides??[],"#55dfcf","Slide change"]]) {
+          for (const item of items) {
+            if (!Number.isFinite(item.frame) || item.frame<0 || item.frame>=m.frame_count) continue;
+            const mark=document.createElement("span");
+            mark.style.cssText="position:absolute;top:0;height:100%;width:3px;background:"+color;
+            mark.style.left=(99*item.frame/m.frame_count)+"%";
+            mark.title=label+" at "+(item.frame/m.fps).toFixed(2)+" s"; timeline.append(mark);
+          }
+        }
+        const topics=$("topics"); topics.replaceChildren();
+        for (const item of m.metadata?.summary??[]) {
+          const p=document.createElement("p");
+          p.textContent=item.t_start+" - "+item.t_end+" s | "+item.topic; topics.append(p);
+        }
+        const words=m.metadata?.dialogue??[];
+        if (words.length) {
+          const p=document.createElement("p"); p.textContent=words.map(w=>w.w).join(" "); topics.append(p);
+        }
+        log("Loaded package timeline.");
+      } catch(err) { log("Inspection failed: "+err.message); }
+      e.target.value="";
+    });
     $("files").addEventListener("change",async e=>{
       try {
         const files=await Promise.all([...e.target.files].map(async f=>({name:f.name,data:JSON.parse(await f.text())})));
@@ -274,7 +310,7 @@
     };
     $("reset").onclick=()=>{ stop(); run=reference(); $("source").textContent="Reference run"; $("log").textContent=""; stage(0); render(); log("Reference run restored."); };
     $("copy").onclick=async()=>{
-      const command="python -m smc encode lecture.mp4 -o lecture.smc --roi 960,504,288,162 --slide-frames 0,450,900\npython -m smc benchmark lecture.mp4 lecture.smc -o outputs/benchmark";
+      const command="python -m smc encode lecture.mp4 -o lecture.smc --roi 960,504,288,162 --detect-slides --profile balanced --audio-kbps 24\npython -m smc benchmark lecture.mp4 lecture.smc -o outputs/benchmark";
       try { await navigator.clipboard.writeText(command); log("CLI commands copied."); }
       catch { log("Copy these commands:\n"+command); }
     };
