@@ -1,4 +1,4 @@
-# SMC-Net Ã‚Â· Team HomeSic
+# SMC-Net Team HomeSic
 
 A research prototype for Samsung Innovation Campus GenAI Problem 3. It separates a lecture into slide images, speaker crops, aligned audio and optional timed language metadata, then reconstructs a 720p MP4.
 
