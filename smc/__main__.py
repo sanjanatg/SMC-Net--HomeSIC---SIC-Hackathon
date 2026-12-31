@@ -51,6 +51,14 @@ def main() -> int:
                         help="experimental hard-cut detection for v2")
     command.add_argument("--shot-cuts", type=parse_frames,
                          help="additional speaker shot cut frames for v2")
+    command.add_argument("--slide-quality", type=int, default=100, help="WebP quality 1-100; 100 is lossless")
+    command.add_argument("--audio-kbps", type=int, default=128, help="AAC target bitrate, 16-320 kbps")
+    command.add_argument("--profile", choices=["high", "balanced", "low"],
+                         help="adaptive visual gate profile (default uses fixed anchors)")
+    command.add_argument("--clip-model", help="local CLIP model directory; requires --profile")
+    command.add_argument("--metadata", help="JSON with timed dialogue and/or slide summaries")
+    command.add_argument("--qwen-model", help="local Qwen2-VL model directory for slide topics")
+    command.add_argument("--whisper-model", help="local faster-whisper model directory")
     command.add_argument("--ffmpeg", default="ffmpeg")
     command.add_argument("--ffprobe", default="ffprobe")
     decoder = commands.add_parser("decode", help="reconstruct a v1 package")
@@ -77,13 +85,32 @@ def main() -> int:
     motion.add_argument("--gpu", type=int, default=0)
     motion.add_argument("--ffmpeg", default="ffmpeg")
     motion.add_argument("--ffprobe", default="ffprobe")
+    evaluation = commands.add_parser("evaluate", help="compare aligned source and reconstructed video")
+    evaluation.add_argument("source")
+    evaluation.add_argument("reconstruction")
+    evaluation.add_argument("--roi", required=True, type=parse_box)
+    evaluation.add_argument("--ffmpeg", default="ffmpeg")
+    inspect = commands.add_parser("inspect", help="print package manifest and asset sizes")
+    inspect.add_argument("source")
+    inspect.add_argument("-o", "--output", help="write inspection JSON to a file")
     args = parser.parse_args()
     try:
         if args.command == "encode":
             report = encode(args.source, args.output, args.roi, slide_rgb=args.slide_color,
                             slide_frames=args.slide_frames, detect_slides=args.detect_slides,
-                            shot_cuts=args.shot_cuts,
+                            shot_cuts=args.shot_cuts, profile=args.profile,
+                            metadata_path=args.metadata, whisper_model=args.whisper_model, clip_model=args.clip_model,
+                            qwen_model=args.qwen_model, audio_kbps=args.audio_kbps, slide_quality=args.slide_quality,
                             ffmpeg=args.ffmpeg, ffprobe=args.ffprobe)
+        elif args.command == "evaluate":
+            from .evaluate import evaluate
+            report = evaluate(args.source, args.reconstruction, args.roi, ffmpeg=args.ffmpeg)
+        elif args.command == "inspect":
+            from .package import open_package
+            from .manifest import validate_manifest
+            with open_package(args.source) as package:
+                validate_manifest(package.manifest, package.sizes)
+                report = {"manifest": package.manifest, "asset_bytes": package.sizes}
         elif args.command == "decode":
             from .decode import decode, DecodeError
             from contextlib import nullcontext
@@ -127,7 +154,11 @@ def main() -> int:
     except (MediaError, ValueError, OSError) as exc:
         print(f"{args.command} failed: {exc}", file=sys.stderr)
         return 1
-    print(json.dumps(report, indent=2))
+    if args.command == "inspect" and args.output:
+        from pathlib import Path
+        Path(args.output).write_text(json.dumps(report, indent=2), encoding="utf-8")
+    else:
+        print(json.dumps(report, indent=2))
     return 0
 
 

@@ -1,118 +1,65 @@
-# SMC-Net · Team HomeSic
+# SMC-Net Ã‚Â· Team HomeSic
 
-An experimental semantic media codec for the Samsung Innovation Campus GenAI Hackathon, Problem 3. The goal is to preserve a lecture's meaning and continuity using selected visual references and timing information.
+A research prototype for Samsung Innovation Campus GenAI Problem 3. It separates a lecture into slide images, speaker crops, aligned audio and optional timed language metadata, then reconstructs a 720p MP4.
 
-## Current implementation
+## Quick start
 
-- Local FFmpeg normalization, fixed speaker crops, slide detection and v1 ZIP/JSON or experimental v2 MessagePack/Zstandard packaging.
-- Hold reconstruction and optional local RIFE interpolation.
-- H.264/H.265 benchmarks, byte accounting and motion comparisons.
-- [Visual inspector](ui/index.html) and [recording checklist](docs/slide-webcam-checklist.md).
-
-The current package primarily stores images and AAC. Timestamped dialogue, semantic events and event-aware selection are the next milestones. They are not implemented yet.
-
-### What has been built
-
-| Component | Implementation |
-| --- | --- |
-| Media preparation | `smc/media.py` probes streams, normalizes to 720p/30 fps with padding, aligns AAC and optionally exports 16 kHz mono WAV. |
-| Encoder | `smc/encode.py` saves slide plates and fixed speaker anchors, supports manual or detected slide boundaries, and reports byte counts. |
-| Container | `smc/manifest.py` validates timing, ROI and asset sizes. `smc/package.py` reads v1 ZIP/JSON and v2 MessagePack/Zstandard. |
-| Decoder | `smc/decode.py` composites held crops and muxes audio. Optional `smc/rife.py` runs local RIFE NCNN Vulkan interpolation. |
-| Evaluation | `smc/benchmark.py` compares H.264/H.265 using matched AAC. `smc/motion_compare.py` reports hold/RIFE timing, sampled GPU memory and visual review sheets. |
-| Demo | `ui/index.html` is a standalone dashboard with report loading, pipeline diagrams and a roadmap. |
-| Evidence | Synthetic integration tests and a 47.37 s talking-head evaluation are documented in [real-lecture evaluation](docs/real-lecture-evaluation.md). |
-
-The current implementation uses a fixed ROI and solid slide fill. Semantic extraction and adaptive event selection remain planned. The decoder currently targets trusted local packages.
-
-## Environment setup
-
-Use Python 3.10 or later. Create an isolated environment from the repository root.
+Install Python 3.10+ and FFmpeg with libx264, libx265 and libwebp support. Ensure `ffmpeg` and `ffprobe` are on PATH.
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install --upgrade pip
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 .\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m scripts.make_demo
 ```
 
-On macOS/Linux use `python3 -m venv .venv` and `.venv/bin/python` in place of the Windows interpreter path. Using the environment's interpreter directly avoids PowerShell activation-policy changes. The `.venv/` directory is ignored by Git.
+The demo creates `outputs/demo/synthetic.mp4`, `demo.smc`, `reconstructed.mp4` and `roundtrip.json`. It uses a synthetic avatar and a tone, so it demonstrates the pipeline without a private recording. The generated files are ignored by Git.
 
-### Installed components
-
-| Dependency | Purpose | Installation |
-| --- | --- | --- |
-| Pillow | Image loading and compositing | `requirements.txt` |
-| msgpack | V2 manifest and binary payload | `requirements.txt` |
-| zstandard | V2 compression | `requirements.txt` |
-| pytest | Test runner | `requirements-dev.txt` |
-| FFmpeg / FFprobe | Media conversion, probing and muxing | External executables |
-| RIFE NCNN Vulkan v4.6 | Optional local interpolation | External runtime and model directory |
-
-The project machine used Python 3.10, FFmpeg 6.0 and an RTX 3050 Laptop GPU with 6 GB VRAM. FFmpeg and the optional RIFE runtime were downloaded into the ignored `.cache/` directory. They are not included in the repository or installed by pip. The baseline runs on CPU. Whisper and Qwen are planned integrations and are not required or installed by the project requirements.
-
-Install [FFmpeg](https://ffmpeg.org/download.html) with libx264 support and ensure `ffmpeg` and `ffprobe` are on PATH, or pass their executable paths with `--ffmpeg` and `--ffprobe`. For RIFE setup and runtime provenance see [motion evaluation](docs/motion-evaluation.md).
-
-To include media integration tests, set the executable paths in PowerShell if they are outside PATH.
+## Encode a lecture
 
 ```powershell
-$env:SMC_FFMPEG = "C:\path\to\ffmpeg.exe"
-$env:SMC_FFPROBE = "C:\path\to\ffprobe.exe"
-# Optional GPU integration test
-$env:SMC_RIFE_EXE = "C:\path\to\rife-ncnn-vulkan.exe"
-$env:SMC_RIFE_MODEL = "C:\path\to\rife-v4.6"
-.\.venv\Scripts\python.exe -m pytest -q
+python -m smc encode lecture.mp4 -o outputs/lecture.smc --roi 960,504,288,162 --detect-slides --profile balanced --audio-kbps 24 --slide-quality 90
+python -m smc inspect outputs/lecture.smc -o outputs/inspection.json
+python -m smc decode outputs/lecture.smc -o outputs/reconstructed.mp4
+python -m smc benchmark lecture.mp4 outputs/lecture.smc -o outputs/benchmark
+python -m smc evaluate lecture.mp4 outputs/reconstructed.mp4 --roi 960,504,288,162
 ```
 
-Tests requiring missing external tools are skipped. The RIFE integration test also requires a compatible Vulkan device.
+The ROI is `x,y,width,height` **after** normalization to 1280Ãƒâ€”720. It must contain the speaker and cover a blank, uniform part of the slide. The encoder replaces that region in the slide plate with `--slide-color ffffff` by default. Check the result for damaged text or visible fill. Use `--slide-frames 0,450,900` to supply exact slide boundaries instead of detection. Frame numbers are at 30 fps. Supply `--ffmpeg` and `--ffprobe` if the executables are outside PATH.
 
-## Two options for semantic extraction
+## Options
 
-| | API-key option | Local option |
-| --- | --- | --- |
-| Speech | Hosted transcription API | faster-whisper small, CPU INT8 |
-| Scene and action metadata | Hosted vision-language API | Qwen2-VL-2B-Instruct |
-| Execution | Network and provider account required | Download weights once, then run offline |
-| Trade-off | Usage charges and media sent to provider | Local setup, memory and inference time |
-| Suggested role | Optional comparison with consent | Primary reproducible demo path |
+| Option | Behavior |
+| --- | --- |
+| `--profile high\|balanced\|low` | Selects anchors against the last reference using a visual difference gate. Maximum gaps are 15, 30 and 90 frames. Without a profile, the original fixed 30-frame schedule is used. |
+| `--clip-model PATH` | Uses local CLIP embeddings with cosine thresholds 0.96, 0.92 and 0.86 for the three profiles. Requires `--profile`. |
+| `--audio-kbps N` | AAC target, 16Ã¢â‚¬â€œ320 kbps. At 64 kbps or below, audio is mono at 24 kHz. Default is 128 kbps. |
+| `--slide-quality N` | WebP quality 1Ã¢â‚¬â€œ99, or lossless at 100. Default is 100. Inspect small equations after lossy encoding. |
+| `--metadata FILE` | Imports validated timed dialogue and slide summaries from JSON. |
+| `--whisper-model PATH` | Runs faster-whisper on CPU using an existing local model directory and stores word timestamps. |
+| `--qwen-model PATH` | Generates slide topic phrases using an existing local Qwen2-VL model. Labels may be inaccurate. |
+| `--mode rife` | Decoder option for local RIFE interpolation. Also supply `--rife-exe` and `--rife-model`. |
 
-The API option is a proposed integration. Store keys in environment variables, never in the repository or `.smc` packages. Select a provider and check its data handling and cost before sending recordings. The local option uses [faster-whisper](https://github.com/SYSTRAN/faster-whisper) and [Qwen2-VL-2B-Instruct](https://huggingface.co/Qwen/Qwen2-VL-2B-Instruct). On the RTX 3050 6 GB, run passes sequentially and measure Qwen's memory before enabling it by default.
-
-Both options should emit the same timestamped event schema. Treat generated descriptions as approximate and preserve actual slide pixels and cut boundaries.
-
-## Visual pipeline
-
-Input video → Normalize → Extract slides and speaker anchors → Add timed semantic events (planned) → Package → Reconstruct
-
-Open [ui/index.html](ui/index.html) directly in a browser. Load benchmark and motion JSON reports to inspect results. The dashboard illustrates the pipeline and does not execute Python.
-
-## Run the existing codec
+Install optional inference dependencies with `python -m pip install -r requirements-models.txt`. Model weights and the RIFE runtime are not included. Model passes run sequentially and use local files only. CPU Qwen inference can require substantial RAM and time. Supply only trusted local packages and model directories.
 
 ```powershell
-python -m pip install -r requirements.txt
-python -m smc encode lecture.mp4 -o lecture.smc --roi 960,504,288,162
-python -m smc decode lecture.smc -o reconstructed.mp4
-python -m smc encode lecture.mp4 -o slides.smc --roi 960,504,288,162 --detect-slides
-python -m smc benchmark lecture.mp4 slides.smc -o outputs/benchmark
+python -m smc encode lecture.mp4 -o outputs/lecture.smc --roi 960,504,288,162 --detect-slides --profile balanced --clip-model C:/models/clip --whisper-model C:/models/whisper --qwen-model C:/models/qwen
+python -m smc decode outputs/lecture.smc -o outputs/rife.mp4 --mode rife --rife-exe C:/tools/rife-ncnn-vulkan.exe --rife-model C:/models/rife-v4.6
 ```
 
-Install FFmpeg and FFprobe on PATH or pass `--ffmpeg` and `--ffprobe`. The ROI is measured after normalization to 1280×720. The slide fill assumes a blank uniform region behind the webcam. Run `python -m pytest -q` with pytest and FFmpeg installed.
+Example metadata, in seconds from the normalized video start
 
-Optional RIFE requires a local NCNN Vulkan executable and compatible v4 model. See [motion evaluation](docs/motion-evaluation.md).
+```json
+{
+  "dialogue": [{"w": "Notice", "s": 0.42, "e": 0.78}],
+  "summary": [{"t_start": 0.0, "t_end": 14.2, "topic": "Gradient descent"}]
+}
+```
 
-## Next steps
+Imported dialogue and summaries can be used independently. Avoid supplying the same field through both an import and a model. All timestamps must be ordered and within the clip duration.
 
-1. Add timestamped ASR and a shared event schema with start/end, dialogue, reference frame, importance and reconstruction policy.
-2. Select anchors around slide changes and measured speaker motion. Compare fixed, cut-only and adaptive sampling at similar byte budgets.
-3. Add gated local VLM metadata and an optional API adapter behind the same interface.
-4. Evaluate term retention, slide readability, event preservation, boundary jumps, A/V sync, latency and memory on held-out clips.
-5. Simplify the visual demo around source versus reconstruction, event timeline and size/compute comparisons. Keep advanced logs optional.
+## Results and scope
 
-## Evidence and references
+See [Project guide](docs/project-guide.md) for the architecture, changes, measured demo results and limitations. Open [the visual inspector](ui/index.html) to explore the pipeline and load benchmark JSON. Historical experiments remain in [real-lecture evaluation](docs/real-lecture-evaluation.md) and [motion evaluation](docs/motion-evaluation.md).
 
-- [Problem statements](concept-files/SIC_Hackathon_GenAI_Problem_Statements.pdf), Problem 3
-- [Architecture proposal](concept-files/Hybrid_Codec_Architecture.pdf)
-- [Encoder design](docs/encoder-design.md)
-- [Real recording evaluation](docs/real-lecture-evaluation.md)
-
-The supplied talking-head stress test lacks slides. A slide-and-webcam benchmark is still needed. Hold remains the default because RIFE distorted captions and took substantially longer on that clip.
+The implementation preserves source audio and uses a fixed speaker ROI. It does not implement automatic YOLO detection, diffusion reconstruction, TTS or Wav2Lip. Slide detection uses thumbnail differences, and the default adaptive gate uses RGB differences. CLIP is optional. The architecture PDF's 185 KB target is an estimate and has not been demonstrated. Evaluate real lectures before making quality or compression claims.
