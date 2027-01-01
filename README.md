@@ -60,6 +60,21 @@ Imported dialogue and summaries can be used independently. Avoid supplying the s
 
 ## Results and scope
 
+### Suggested higher-capacity models
+
+The current local baseline uses Whisper Small, CLIP ViT-B/32 and optional Qwen2-VL-2B. The following are **proposed upgrades**, with planning estimates rather than measured SMC-Net gains.
+
+| Option | Model | Estimated resources | Expected benefit |
+| --- | --- | --- | --- |
+| Local vision | Qwen2.5-VL-7B or Qwen3-VL-8B | Roughly 20–24 GB GPU memory for unquantized inference, or 8–12 GB as a 4-bit planning target | Better candidate slide descriptions and text/diagram interpretation, subject to testing |
+| Local speech | Whisper Large-v3 or Turbo | Roughly 6–10 GB GPU memory as a starting budget, or CPU INT8 with more time | Potentially better transcription of technical terms and accents |
+| Local image matching | CLIP ViT-L/14 | Roughly 2–5 GB GPU memory for a small inference workload | May improve visual matching; recalibrate thresholds |
+| API vision | GPT-5.4 image input | API key, network and per-token charges | Stronger candidate descriptions without local GPU setup |
+
+For the 6 GB GPU, keep the tested baseline and run heavier options separately on a larger machine or through an opt-in API. The API adapter and larger model architectures require integration work. Current metadata does not control anchor selection.
+
+See the [detailed model recommendations](docs/model-recommendations.md) for references, memory assumptions, API cost examples, evaluation targets and implementation steps.
+
 See [Local model verification](docs/local-model-verification.md) for the measured Whisper, CLIP and Qwen CPU runs, limitations and reproduction steps.
 
 See [Project guide](docs/project-guide.md) for the architecture, changes, measured demo results and limitations. Open [the visual inspector](ui/index.html) to explore the pipeline and load benchmark JSON. Historical experiments remain in [real-lecture evaluation](docs/real-lecture-evaluation.md) and [motion evaluation](docs/motion-evaluation.md).
