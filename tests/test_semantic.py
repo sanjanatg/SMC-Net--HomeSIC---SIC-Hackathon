@@ -1,12 +1,26 @@
 import math
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 from PIL import Image
 from smc.adaptive import visual_drift, select_anchors, PROFILES
-from smc.semantic import validate_metadata
+from smc.semantic import transcribe_local, validate_metadata
 from smc.manifest import validate_manifest, ManifestError
 
 
 class SemanticTests(unittest.TestCase):
+    def test_whisper_timestamps_are_python_floats(self):
+        class ModelScalar(float):
+            pass
+
+        word = SimpleNamespace(word="Hello", start=ModelScalar(0.2), end=ModelScalar(0.8))
+        model = SimpleNamespace(transcribe=lambda *args, **kwargs: ([SimpleNamespace(words=[word])], None))
+        module = SimpleNamespace(WhisperModel=lambda *args, **kwargs: model)
+        with patch.dict("sys.modules", {"faster_whisper": module}), patch("pathlib.Path.is_dir", return_value=True):
+            result = transcribe_local("audio.wav", "model", 1)
+        self.assertIs(type(result["dialogue"][0]["s"]), float)
+        self.assertIs(type(result["dialogue"][0]["e"]), float)
+
     def test_valid_and_invalid_timing(self):
         validate_metadata({"dialogue": [{"w": "Hello", "s": 0, "e": 0.5}],
                            "summary": [{"topic": "Vectors", "t_start": 0, "t_end": 1}]}, 1)

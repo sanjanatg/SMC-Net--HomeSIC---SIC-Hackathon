@@ -45,7 +45,8 @@ def transcribe_local(wav, model_path, duration):
     words = []
     for segment in segments:
         for word in segment.words or []:
-            start, end = max(0.0, word.start), min(duration, word.end)
+            start = max(0.0, float(word.start))
+            end = min(float(duration), float(word.end))
             if word.word.strip() and end > start:
                 words.append({"w": word.word.strip(), "s": start, "e": end})
     result = {"dialogue": words}

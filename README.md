@@ -60,6 +60,8 @@ Imported dialogue and summaries can be used independently. Avoid supplying the s
 
 ## Results and scope
 
+See [Local model verification](docs/local-model-verification.md) for the measured Whisper, CLIP and Qwen CPU runs, limitations and reproduction steps.
+
 See [Project guide](docs/project-guide.md) for the architecture, changes, measured demo results and limitations. Open [the visual inspector](ui/index.html) to explore the pipeline and load benchmark JSON. Historical experiments remain in [real-lecture evaluation](docs/real-lecture-evaluation.md) and [motion evaluation](docs/motion-evaluation.md).
 
 The implementation preserves source audio and uses a fixed speaker ROI. It does not implement automatic YOLO detection, diffusion reconstruction, TTS or Wav2Lip. Slide detection uses thumbnail differences, and the default adaptive gate uses RGB differences. CLIP is optional. The architecture PDF's 185 KB target is an estimate and has not been demonstrated. Evaluate real lectures before making quality or compression claims.
